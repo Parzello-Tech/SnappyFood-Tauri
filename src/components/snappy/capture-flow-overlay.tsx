@@ -8,7 +8,9 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react"
+import { toast } from "sonner"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -26,6 +28,7 @@ import {
   getTodayIso,
   MEAL_TYPES,
 } from "@/data/food-data"
+import { removeFoodBackground } from "@/services/bg-remover"
 import { cn } from "@/lib/utils"
 import type { FoodCategory, FoodSticker, MealLog, MealType } from "@/types/food"
 
@@ -37,49 +40,14 @@ interface DraftSticker {
   price: string
   calories: string
   category: FoodCategory
+  cutoutUrl?: string
+  caption?: string
 }
 
 interface CaptureFlowOverlayProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSaveMeal: (meal: MealLog) => void
-}
-
-/**
- * Generates a cropped square sticker preview from the original image data URL.
- * Original photo remains untouched in `originalUrl`.
- */
-function createCroppedSticker(dataUrl: string): Promise<string> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.onload = () => {
-      const size = Math.min(img.width, img.height)
-      const sx = Math.max(0, (img.width - size) / 2)
-      const sy = Math.max(0, (img.height - size) / 2)
-
-      const outSize = 360
-      const canvas = document.createElement("canvas")
-      canvas.width = outSize
-      canvas.height = outSize
-      const ctx = canvas.getContext("2d")
-      if (!ctx) {
-        resolve(dataUrl)
-        return
-      }
-
-      // Soft rounded die-cut crop
-      const r = outSize * 0.22
-      ctx.beginPath()
-      ctx.roundRect(0, 0, outSize, outSize, r)
-      ctx.closePath()
-      ctx.clip()
-
-      ctx.drawImage(img, sx, sy, size, size, 0, 0, outSize, outSize)
-      resolve(canvas.toDataURL("image/png"))
-    }
-    img.onerror = () => resolve(dataUrl)
-    img.src = dataUrl
-  })
 }
 
 export function CaptureFlowOverlay({
@@ -90,7 +58,7 @@ export function CaptureFlowOverlay({
   const videoRef = React.useRef<HTMLVideoElement>(null)
   const streamRef = React.useRef<MediaStream | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
-  const processTimerRef = React.useRef<number | null>(null)
+  const cancelRef = React.useRef(false)
 
   const [step, setStep] = React.useState<FlowStep>("capture")
   const [facingMode, setFacingMode] = React.useState<"environment" | "user">(
@@ -99,7 +67,7 @@ export function CaptureFlowOverlay({
   const [cameraReady, setCameraReady] = React.useState(false)
   const [flashing, setFlashing] = React.useState(false)
   const [originalUrl, setOriginalUrl] = React.useState<string | null>(null)
-  const [stickerUrl, setStickerUrl] = React.useState<string | null>(null)
+  const [usedFallback, setUsedFallback] = React.useState(false)
 
   // Step 3 form state
   const [title, setTitle] = React.useState("")
@@ -144,9 +112,10 @@ export function CaptureFlowOverlay({
   // Reset and manage camera lifecycle when opened/closed
   React.useEffect(() => {
     if (open) {
+      cancelRef.current = false
       setStep("capture")
       setOriginalUrl(null)
-      setStickerUrl(null)
+      setUsedFallback(false)
       setTitle("")
       setMealType("Makan Siang")
       setStickers([
@@ -159,10 +128,8 @@ export function CaptureFlowOverlay({
         },
       ])
     } else {
+      cancelRef.current = true
       stopCamera()
-      if (processTimerRef.current) {
-        window.clearTimeout(processTimerRef.current)
-      }
     }
   }, [open, stopCamera])
 
@@ -175,21 +142,42 @@ export function CaptureFlowOverlay({
     return () => stopCamera()
   }, [open, step, startCamera, stopCamera])
 
-  function beginProcessing(dataUrl: string) {
+  async function beginProcessing(dataUrl: string) {
     stopCamera()
     setOriginalUrl(dataUrl)
+    setUsedFallback(false)
     setStep("processing")
 
-    void createCroppedSticker(dataUrl).then((cropped) => {
-      setStickerUrl(cropped)
+    const result = await removeFoodBackground(dataUrl, {
+      modelLabel: "Cepat (512px — Rekomendasi CPU)",
+      bgLabel: "Transparan",
+      outputFormatLabel: "WebP (Ukuran Kecil)",
+      autoCrop: true,
+      splitObjects: true,
     })
 
-    if (processTimerRef.current) {
-      window.clearTimeout(processTimerRef.current)
+    if (cancelRef.current) return
+
+    const ts = Date.now()
+    const generatedDrafts: DraftSticker[] = result.stickers.map((item, i) => ({
+      id: `draft-${ts}-${i}`,
+      name: "",
+      price: "",
+      calories: "",
+      category: i === 0 ? "Makanan Utama" : "Camilan",
+      cutoutUrl: item.cutoutUrl,
+      caption: item.caption,
+    }))
+
+    setUsedFallback(result.usedFallback)
+    setStickers(generatedDrafts)
+    setStep("details")
+
+    if (result.usedFallback) {
+      toast.warning("BG Remover offline, menggunakan crop lokal.")
+    } else if (result.objectCount > 1) {
+      toast.success(`${result.objectCount} objek makanan dipisahkan!`)
     }
-    processTimerRef.current = window.setTimeout(() => {
-      setStep("details")
-    }, 1100)
   }
 
   function handleShutter() {
@@ -205,11 +193,10 @@ export function CaptureFlowOverlay({
       if (ctx) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
         const dataUrl = canvas.toDataURL("image/jpeg", 0.9)
-        window.setTimeout(() => beginProcessing(dataUrl), 120)
+        window.setTimeout(() => void beginProcessing(dataUrl), 120)
         return
       }
     }
-    // Fallback to gallery/file picker if no camera available
     fileInputRef.current?.click()
   }
 
@@ -219,7 +206,7 @@ export function CaptureFlowOverlay({
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === "string") {
-        beginProcessing(reader.result)
+        void beginProcessing(reader.result)
       }
     }
     reader.readAsDataURL(file)
@@ -235,6 +222,7 @@ export function CaptureFlowOverlay({
         price: "",
         calories: "",
         category: "Camilan",
+        cutoutUrl: prev[0]?.cutoutUrl,
       },
     ])
   }
@@ -263,7 +251,7 @@ export function CaptureFlowOverlay({
         category: s.category,
         emoji: CATEGORY_EMOJI[s.category],
         tintClass: CATEGORY_TINT[s.category],
-        cutoutUrl: stickerUrl ?? originalUrl ?? undefined,
+        cutoutUrl: s.cutoutUrl ?? originalUrl ?? undefined,
       }))
 
     if (validStickers.length === 0) return
@@ -291,6 +279,7 @@ export function CaptureFlowOverlay({
   if (!open) return null
 
   const canSave = stickers.some((s) => s.name.trim().length > 0)
+  const mainStickerUrl = stickers[0]?.cutoutUrl ?? originalUrl
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black">
@@ -389,7 +378,7 @@ export function CaptureFlowOverlay({
         </div>
       )}
 
-      {/* STEP 2: Processing Image */}
+      {/* STEP 2: Processing Image via BGRemover API */}
       {step === "processing" && (
         <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
           {originalUrl && (
@@ -412,6 +401,16 @@ export function CaptureFlowOverlay({
               <div className="animate-progress-indeterminate h-full w-1/2 rounded-full bg-amber-400" />
             </div>
           </div>
+
+          {/* Allow cancel during API processing */}
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            aria-label="Batal"
+            className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 flex size-10 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md"
+          >
+            <IconX className="size-5" />
+          </button>
         </div>
       )}
 
@@ -429,7 +428,12 @@ export function CaptureFlowOverlay({
             >
               <IconChevronLeft className="size-5" />
             </Button>
-            <h2 className="text-sm font-semibold">Lengkapi Data</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold">Lengkapi Data</h2>
+              <Badge variant={usedFallback ? "outline" : "secondary"} className="text-[10px]">
+                {usedFallback ? "Crop Lokal" : `${stickers.length} stiker`}
+              </Badge>
+            </div>
             <Button
               type="button"
               variant="ghost"
@@ -489,12 +493,12 @@ export function CaptureFlowOverlay({
                   style={{ "--tx": "-52px", "--ty": "40px" } as React.CSSProperties}
                 />
 
-                <div className="animate-sticker-pop flex size-24 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-muted shadow-xl ring-1 ring-border dark:border-zinc-700">
-                  {stickerUrl || originalUrl ? (
+                <div className="animate-sticker-pop flex size-24 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-[repeating-conic-gradient(#f4f4f5_0%_25%,#ffffff_0%_50%)] bg-[length:14px_14px] p-1 shadow-xl ring-1 ring-border dark:border-zinc-700 dark:bg-[repeating-conic-gradient(#27272a_0%_25%,#18181b_0%_50%)]">
+                  {mainStickerUrl ? (
                     <img
-                      src={stickerUrl ?? originalUrl ?? ""}
+                      src={mainStickerUrl}
                       alt="Stiker makanan"
-                      className="size-full object-cover"
+                      className="size-full object-contain drop-shadow-md"
                     />
                   ) : null}
                 </div>
@@ -505,149 +509,159 @@ export function CaptureFlowOverlay({
             </div>
 
             <div className="animate-slide-up-soft flex flex-col gap-5">
-
-            {/* Meal Type Pills */}
-            <div className="flex justify-center gap-1.5 overflow-x-auto pb-0.5">
-              {MEAL_TYPES.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setMealType(type)}
-                  className={cn(
-                    "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                    mealType === type
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "bg-background text-muted-foreground hover:bg-accent"
-                  )}
-                >
-                  {type}
-                </button>
-              ))}
-            </div>
-
-            {/* Optional Meal Title */}
-            <div className="space-y-1.5">
-              <Label htmlFor="detail-title" className="text-xs">
-                Judul Catatan (opsional)
-              </Label>
-              <Input
-                id="detail-title"
-                placeholder="cth. Makan Siang Kantin"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </div>
-
-            {/* Sticker Objects */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold">
-                  Objek Makanan ({stickers.length})
-                </Label>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 gap-1 px-2.5 text-xs"
-                  onClick={handleAddSticker}
-                >
-                  <IconPlus className="size-3.5" />
-                  Objek
-                </Button>
+              {/* Meal Type Pills */}
+              <div className="flex justify-center gap-1.5 overflow-x-auto pb-0.5">
+                {MEAL_TYPES.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setMealType(type)}
+                    className={cn(
+                      "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                      mealType === type
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "bg-background text-muted-foreground hover:bg-accent"
+                    )}
+                  >
+                    {type}
+                  </button>
+                ))}
               </div>
 
-              {stickers.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className="space-y-2.5 rounded-xl border bg-card p-3"
-                >
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 space-y-1">
-                      <Label className="text-[11px] text-muted-foreground">
-                        Nama #{idx + 1}
-                      </Label>
-                      <Input
-                        placeholder="cth. Nasi Goreng"
-                        value={item.name}
-                        onChange={(e) =>
-                          handleUpdateSticker(item.id, { name: e.target.value })
-                        }
-                        autoFocus={idx === 0}
-                      />
-                    </div>
-                    {stickers.length > 1 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="mt-5 size-8 text-muted-foreground hover:text-destructive"
-                        onClick={() => handleRemoveSticker(item.id)}
-                        aria-label="Hapus objek"
-                      >
-                        <IconTrash className="size-4" />
-                      </Button>
-                    )}
-                  </div>
+              {/* Optional Meal Title */}
+              <div className="space-y-1.5">
+                <Label htmlFor="detail-title" className="text-xs">
+                  Judul Catatan (opsional)
+                </Label>
+                <Input
+                  id="detail-title"
+                  placeholder="cth. Makan Siang Kantin"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="space-y-1">
-                      <Label className="text-[11px] text-muted-foreground">
-                        Harga (Rp)
-                      </Label>
-                      <Input
-                        inputMode="numeric"
-                        placeholder="15000"
-                        value={item.price}
-                        onChange={(e) =>
-                          handleUpdateSticker(item.id, {
-                            price: e.target.value,
-                          })
-                        }
-                      />
+              {/* Sticker Objects */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold">
+                    Objek Makanan ({stickers.length})
+                  </Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 px-2.5 text-xs"
+                    onClick={handleAddSticker}
+                  >
+                    <IconPlus className="size-3.5" />
+                    Objek
+                  </Button>
+                </div>
+
+                {stickers.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="space-y-2.5 rounded-xl border bg-card p-3"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      {item.cutoutUrl && (
+                        <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-white bg-muted/60 p-0.5 shadow-sm ring-1 ring-border dark:border-zinc-700">
+                          <img
+                            src={item.cutoutUrl}
+                            alt={`Objek ${idx + 1}`}
+                            className="size-full object-contain drop-shadow-xs"
+                          />
+                        </div>
+                      )}
+                      <div className="flex-1 space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Nama #{idx + 1}
+                        </Label>
+                        <Input
+                          placeholder="cth. Nasi Goreng"
+                          value={item.name}
+                          onChange={(e) =>
+                            handleUpdateSticker(item.id, {
+                              name: e.target.value,
+                            })
+                          }
+                          autoFocus={idx === 0}
+                        />
+                      </div>
+                      {stickers.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="mt-5 size-8 text-muted-foreground hover:text-destructive"
+                          onClick={() => handleRemoveSticker(item.id)}
+                          aria-label="Hapus objek"
+                        >
+                          <IconTrash className="size-4" />
+                        </Button>
+                      )}
                     </div>
-                    <div className="space-y-1">
-                      <Label className="text-[11px] text-muted-foreground">
-                        Kalori
-                      </Label>
-                      <Input
-                        inputMode="numeric"
-                        placeholder="350"
-                        value={item.calories}
-                        onChange={(e) =>
-                          handleUpdateSticker(item.id, {
-                            calories: e.target.value,
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-[11px] text-muted-foreground">
-                        Kategori
-                      </Label>
-                      <Select
-                        value={item.category}
-                        onValueChange={(v) =>
-                          handleUpdateSticker(item.id, {
-                            category: v as FoodCategory,
-                          })
-                        }
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {FOOD_CATEGORIES.map((cat) => (
-                            <SelectItem key={cat} value={cat}>
-                              {CATEGORY_EMOJI[cat]} {cat}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Harga (Rp)
+                        </Label>
+                        <Input
+                          inputMode="numeric"
+                          placeholder="15000"
+                          value={item.price}
+                          onChange={(e) =>
+                            handleUpdateSticker(item.id, {
+                              price: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Kalori
+                        </Label>
+                        <Input
+                          inputMode="numeric"
+                          placeholder="350"
+                          value={item.calories}
+                          onChange={(e) =>
+                            handleUpdateSticker(item.id, {
+                              calories: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Kategori
+                        </Label>
+                        <Select
+                          value={item.category}
+                          onValueChange={(v) =>
+                            handleUpdateSticker(item.id, {
+                              category: v as FoodCategory,
+                            })
+                          }
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {FOOD_CATEGORIES.map((cat) => (
+                              <SelectItem key={cat} value={cat}>
+                                {CATEGORY_EMOJI[cat]} {cat}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
             </div>
           </form>
 
