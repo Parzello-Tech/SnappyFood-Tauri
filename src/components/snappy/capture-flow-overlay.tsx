@@ -2,14 +2,19 @@ import * as React from "react"
 import {
   IconCameraRotate,
   IconChevronLeft,
+  IconCookie,
+  IconCut,
+  IconMoon,
   IconPhoto,
   IconPlus,
-  IconSparkles,
+  IconSun,
+  IconSunrise,
   IconTrash,
   IconX,
 } from "@tabler/icons-react"
 import { toast } from "sonner"
 
+import { ManualCropPicker } from "@/components/snappy/manual-crop-picker"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -30,7 +35,13 @@ import {
 } from "@/data/food-data"
 import { removeFoodBackground } from "@/services/bg-remover"
 import { cn } from "@/lib/utils"
-import type { FoodCategory, FoodSticker, MealLog, MealType } from "@/types/food"
+import type {
+  BoundingBox,
+  FoodCategory,
+  FoodSticker,
+  MealLog,
+  MealType,
+} from "@/types/food"
 
 type FlowStep = "capture" | "processing" | "details"
 
@@ -42,6 +53,7 @@ interface DraftSticker {
   category: FoodCategory
   cutoutUrl?: string
   caption?: string
+  bbox?: BoundingBox
 }
 
 interface CaptureFlowOverlayProps {
@@ -68,6 +80,18 @@ export function CaptureFlowOverlay({
   const [flashing, setFlashing] = React.useState(false)
   const [originalUrl, setOriginalUrl] = React.useState<string | null>(null)
   const [usedFallback, setUsedFallback] = React.useState(false)
+  const [wigglingId, setWigglingId] = React.useState<string | null>(null)
+  const [previewItem, setPreviewItem] = React.useState<{
+    src: string
+    label: string
+    caption?: string
+    isOriginal?: boolean
+  } | null>(null)
+  const [previewBg, setPreviewBg] = React.useState<"checker" | "light" | "dark">(
+    "checker"
+  )
+  const [cropPickerOpen, setCropPickerOpen] = React.useState(false)
+  const [recropTargetId, setRecropTargetId] = React.useState<string | null>(null)
 
   // Step 3 form state
   const [title, setTitle] = React.useState("")
@@ -116,6 +140,9 @@ export function CaptureFlowOverlay({
       setStep("capture")
       setOriginalUrl(null)
       setUsedFallback(false)
+      setPreviewItem(null)
+      setCropPickerOpen(false)
+      setRecropTargetId(null)
       setTitle("")
       setMealType("Makan Siang")
       setStickers([
@@ -214,6 +241,11 @@ export function CaptureFlowOverlay({
   }
 
   function handleAddSticker() {
+    if (originalUrl) {
+      setRecropTargetId(null)
+      setCropPickerOpen(true)
+      return
+    }
     setStickers((prev) => [
       ...prev,
       {
@@ -225,6 +257,41 @@ export function CaptureFlowOverlay({
         cutoutUrl: prev[0]?.cutoutUrl,
       },
     ])
+  }
+
+  function handleCropConfirmed(croppedUrl: string, bbox: BoundingBox) {
+    if (recropTargetId) {
+      setStickers((prev) =>
+        prev.map((item) =>
+          item.id === recropTargetId
+            ? {
+                ...item,
+                cutoutUrl: croppedUrl,
+                bbox,
+                caption: "Crop manual",
+              }
+            : item
+        )
+      )
+      toast.success("Potongan objek diperbarui")
+    } else {
+      setStickers((prev) => [
+        ...prev,
+        {
+          id: `draft-${Date.now()}`,
+          name: "",
+          price: "",
+          calories: "",
+          category: "Camilan",
+          cutoutUrl: croppedUrl,
+          bbox,
+          caption: "Crop manual",
+        },
+      ])
+      toast.success("Objek baru ditambahkan")
+    }
+    setRecropTargetId(null)
+    setCropPickerOpen(false)
   }
 
   function handleUpdateSticker(id: string, patch: Partial<DraftSticker>) {
@@ -241,18 +308,17 @@ export function CaptureFlowOverlay({
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    const validStickers: FoodSticker[] = stickers
-      .filter((s) => s.name.trim())
-      .map((s) => ({
-        id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: s.name.trim(),
-        price: Number(s.price.replace(/\D/g, "")) || 0,
-        calories: Number(s.calories.replace(/\D/g, "")) || undefined,
-        category: s.category,
-        emoji: CATEGORY_EMOJI[s.category],
-        tintClass: CATEGORY_TINT[s.category],
-        cutoutUrl: s.cutoutUrl ?? originalUrl ?? undefined,
-      }))
+    const validStickers: FoodSticker[] = stickers.map((s, idx) => ({
+      id: `stk-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      name: s.name.trim() || `Makanan #${idx + 1}`,
+      price: Number(s.price.replace(/\D/g, "")) || 0,
+      calories: Number(s.calories.replace(/\D/g, "")) || undefined,
+      category: s.category,
+      emoji: CATEGORY_EMOJI[s.category],
+      tintClass: CATEGORY_TINT[s.category],
+      cutoutUrl: s.cutoutUrl ?? originalUrl ?? undefined,
+      bbox: s.bbox,
+    }))
 
     if (validStickers.length === 0) return
 
@@ -278,8 +344,26 @@ export function CaptureFlowOverlay({
 
   if (!open) return null
 
-  const canSave = stickers.some((s) => s.name.trim().length > 0)
-  const mainStickerUrl = stickers[0]?.cutoutUrl ?? originalUrl
+  const canSave = stickers.length > 0
+  const uniqueStickers = stickers.filter((s, idx, arr) => {
+    if (!s.cutoutUrl) return idx === 0
+    return arr.findIndex((other) => other.cutoutUrl === s.cutoutUrl) === idx
+  })
+  const floatClasses = [
+    "animate-sticker-float-a",
+    "animate-sticker-float-b",
+    "animate-sticker-float-c",
+  ]
+
+  function triggerWiggle(id: string) {
+    setWigglingId(null)
+    window.requestAnimationFrame(() => {
+      setWigglingId(id)
+      window.setTimeout(() => {
+        setWigglingId((cur) => (cur === id ? null : cur))
+      }, 480)
+    })
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black">
@@ -378,45 +462,60 @@ export function CaptureFlowOverlay({
         </div>
       )}
 
-      {/* STEP 2: Processing Image via BGRemover API */}
+      {/* STEP 2: Processing Image (Minimal iOS Subject Lift style) */}
       {step === "processing" && (
-        <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
+        <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black p-8">
+          {/* Very subtle ambient tint from photo */}
           {originalUrl && (
             <img
               src={originalUrl}
-              alt="Memproses foto"
-              className="size-full object-cover opacity-55 blur-[2px] transition-all duration-500"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 size-full scale-110 object-cover opacity-20 blur-3xl"
             />
           )}
 
-          {/* Animated Glowing Scan Line */}
-          <div className="animate-scan-line pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_24px_6px_rgba(251,191,36,0.65)]" />
-
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
-            <div className="relative flex size-24 items-center justify-center rounded-3xl border-2 border-white/80 bg-white/10 shadow-2xl backdrop-blur-md">
-              <span className="absolute inset-0 animate-ping rounded-3xl border border-amber-400/50" />
-              <IconSparkles className="size-10 animate-spin text-amber-300 [animation-duration:2.6s]" />
+          {/* Clean single photo frame with delicate iOS shimmer */}
+          <div className="relative flex flex-col items-center gap-5">
+            <div className="relative size-60 overflow-hidden rounded-[28px] bg-zinc-900 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/12 sm:size-72">
+              {originalUrl && (
+                <img
+                  src={originalUrl}
+                  alt="Memproses foto"
+                  className="animate-photo-breathe size-full object-cover opacity-90"
+                />
+              )}
+              <div
+                aria-hidden="true"
+                className="animate-shimmer-sweep pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent"
+              />
             </div>
-            <div className="h-1.5 w-36 overflow-hidden rounded-full bg-white/20">
-              <div className="animate-progress-indeterminate h-full w-1/2 rounded-full bg-amber-400" />
+
+            {/* Minimal frosted pill */}
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/12 px-3.5 py-1.5 text-[13px] font-medium tracking-[-0.01em] text-white/90 backdrop-blur-xl">
+              <span
+                aria-hidden="true"
+                className="size-3.5 animate-spin rounded-full border-[1.75px] border-white/25 border-t-white"
+              />
+              <span>Memotong...</span>
             </div>
           </div>
 
-          {/* Allow cancel during API processing */}
+          {/* Minimal circular close button */}
           <button
             type="button"
             onClick={() => onOpenChange(false)}
             aria-label="Batal"
-            className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 flex size-10 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md"
+            className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 flex size-9 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-xl transition-transform active:scale-90"
           >
-            <IconX className="size-5" />
+            <IconX className="size-4.5" />
           </button>
         </div>
       )}
 
       {/* STEP 3: Result & Metadata Form */}
       {step === "details" && (
-        <div className="flex flex-1 flex-col bg-background text-foreground">
+        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
           {/* Header */}
           <header className="flex shrink-0 items-center justify-between border-b px-3 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
             <Button
@@ -445,87 +544,164 @@ export function CaptureFlowOverlay({
             </Button>
           </header>
 
-          {/* Form Body */}
+          {/* Form Body (scrolls cleanly without shrinking children) */}
           <form
             id="snappy-details-form"
             onSubmit={handleSave}
-            className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-5 overflow-y-auto px-4 py-5"
+            className="mx-auto min-h-0 w-full max-w-xl flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-5"
           >
-            {/* Original vs Sticker Preview with Pop & Sparkle Burst */}
-            <div className="flex items-center justify-center gap-5 py-1">
-              <div className="animate-slide-up-soft flex flex-col items-center gap-1.5">
-                <div className="size-20 overflow-hidden rounded-xl border bg-muted shadow-xs">
-                  {originalUrl && (
-                    <img
-                      src={originalUrl}
-                      alt="Foto asli"
-                      className="size-full object-cover"
-                    />
-                  )}
-                </div>
-                <span className="text-[11px] text-muted-foreground">Asli</span>
-              </div>
+            {/* Original Full-Card Image + Floating Stickers in Card Footer */}
+            <div className="shrink-0 overflow-hidden rounded-2xl border bg-card shadow-sm">
+              {/* Full-size Original Photo */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (originalUrl) {
+                    setPreviewItem({
+                      src: originalUrl,
+                      label: "Foto Asli",
+                      isOriginal: true,
+                    })
+                  }
+                }}
+                aria-label="Preview foto asli"
+                className="group relative block aspect-[16/10] w-full cursor-zoom-in overflow-hidden bg-muted sm:aspect-[16/9]"
+              >
+                {originalUrl && (
+                  <img
+                    src={originalUrl}
+                    alt="Foto asli"
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                  />
+                )}
+                <span className="pointer-events-none absolute top-2.5 left-2.5 rounded-full bg-black/50 px-2.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-md">
+                  Asli
+                </span>
+                <span className="pointer-events-none absolute top-2.5 right-2.5 rounded-full bg-black/50 px-2.5 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-md">
+                  {uniqueStickers.length} objek
+                </span>
+              </button>
 
-              <span className="animate-slide-up-soft text-muted-foreground">
-                →
-              </span>
-
-              <div className="relative flex flex-col items-center gap-1.5">
+              {/* Card Footer: Floating Ragdoll Stickers */}
+              <div className="relative border-t bg-gradient-to-b from-muted/30 to-background px-3 py-3.5">
                 {/* Sparkle Burst Particles */}
                 <span
                   aria-hidden="true"
-                  className="animate-sparkle-burst pointer-events-none absolute top-12 left-1/2 size-2.5 rounded-full bg-amber-400"
-                  style={{ "--tx": "-56px", "--ty": "-42px" } as React.CSSProperties}
+                  className="animate-sparkle-burst pointer-events-none absolute top-1/2 left-1/2 size-2 rounded-full bg-amber-400"
+                  style={{ "--tx": "-68px", "--ty": "-28px" } as React.CSSProperties}
                 />
                 <span
                   aria-hidden="true"
-                  className="animate-sparkle-burst pointer-events-none absolute top-12 left-1/2 size-2 rounded-full bg-orange-400"
-                  style={{ "--tx": "58px", "--ty": "-36px" } as React.CSSProperties}
+                  className="animate-sparkle-burst pointer-events-none absolute top-1/2 left-1/2 size-1.5 rounded-full bg-orange-400"
+                  style={{ "--tx": "70px", "--ty": "-24px" } as React.CSSProperties}
                 />
                 <span
                   aria-hidden="true"
-                  className="animate-sparkle-burst pointer-events-none absolute top-12 left-1/2 size-2 rounded-full bg-emerald-400"
-                  style={{ "--tx": "52px", "--ty": "44px" } as React.CSSProperties}
+                  className="animate-sparkle-burst pointer-events-none absolute top-1/2 left-1/2 size-1.5 rounded-full bg-emerald-400"
+                  style={{ "--tx": "62px", "--ty": "28px" } as React.CSSProperties}
                 />
                 <span
                   aria-hidden="true"
-                  className="animate-sparkle-burst pointer-events-none absolute top-12 left-1/2 size-2.5 rounded-full bg-yellow-300"
-                  style={{ "--tx": "-52px", "--ty": "40px" } as React.CSSProperties}
+                  className="animate-sparkle-burst pointer-events-none absolute top-1/2 left-1/2 size-2 rounded-full bg-yellow-300"
+                  style={{ "--tx": "-60px", "--ty": "26px" } as React.CSSProperties}
                 />
 
-                <div className="animate-sticker-pop flex size-24 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-[repeating-conic-gradient(#f4f4f5_0%_25%,#ffffff_0%_50%)] bg-[length:14px_14px] p-1 shadow-xl ring-1 ring-border dark:border-zinc-700 dark:bg-[repeating-conic-gradient(#27272a_0%_25%,#18181b_0%_50%)]">
-                  {mainStickerUrl ? (
-                    <img
-                      src={mainStickerUrl}
-                      alt="Stiker makanan"
-                      className="size-full object-contain drop-shadow-md"
-                    />
-                  ) : null}
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {uniqueStickers.map((stk, idx) => {
+                    const src = stk.cutoutUrl ?? originalUrl
+                    const floatClass = floatClasses[idx % floatClasses.length]
+                    const isWiggling = wigglingId === stk.id
+                    const label = stk.name.trim() || `Stiker #${idx + 1}`
+
+                    return (
+                      <div
+                        key={stk.id}
+                        className="animate-sticker-pop flex flex-col items-center gap-1"
+                        style={{ animationDelay: `${idx * 100}ms` }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerWiggle(stk.id)
+                            if (src) {
+                              setPreviewItem({
+                                src,
+                                label,
+                                caption: stk.caption,
+                              })
+                            }
+                          }}
+                          aria-label={`Preview ${label}`}
+                          className={cn(
+                            "group relative flex cursor-zoom-in items-center justify-center rounded-xl p-1 transition-transform active:scale-90",
+                            uniqueStickers.length <= 2
+                              ? "size-18 sm:size-20"
+                              : "size-16 sm:size-18",
+                            isWiggling ? "animate-sticker-wiggle" : floatClass
+                          )}
+                          style={{ animationDelay: `${idx * 240}ms` }}
+                        >
+                          {src ? (
+                            <img
+                              src={src}
+                              alt={label}
+                              className="size-full object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.2)] transition-transform group-hover:scale-105"
+                            />
+                          ) : null}
+                        </button>
+                        <span className="max-w-20 truncate text-[10px] font-medium text-muted-foreground">
+                          {label}
+                        </span>
+                      </div>
+                    )
+                  })}
                 </div>
-                <span className="animate-slide-up-soft text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                  Stiker
-                </span>
               </div>
             </div>
 
-            <div className="animate-slide-up-soft flex flex-col gap-5">
-              {/* Meal Type Pills */}
-              <div className="flex justify-center gap-1.5 overflow-x-auto pb-0.5">
-                {MEAL_TYPES.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setMealType(type)}
-                    className={cn(
-                      "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                      mealType === type
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "bg-background text-muted-foreground hover:bg-accent"
-                    )}
-                  >
-                    {type}
-                  </button>
-                ))}
+            <div className="animate-slide-up-soft space-y-5">
+              {/* Meal Type Pills (horizontal scroll, no scrollbar, with icons) */}
+              <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-0.5">
+                {MEAL_TYPES.map((type) => {
+                  const active = mealType === type
+                  const Icon =
+                    type === "Sarapan"
+                      ? IconSunrise
+                      : type === "Makan Siang"
+                        ? IconSun
+                        : type === "Camilan"
+                          ? IconCookie
+                          : IconMoon
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setMealType(type)}
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-all active:scale-95",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                          : "border-border/80 bg-muted/40 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          "size-3.5",
+                          active
+                            ? "text-amber-300"
+                            : type === "Sarapan"
+                              ? "text-amber-500"
+                              : type === "Makan Siang"
+                                ? "text-orange-500"
+                                : type === "Camilan"
+                                  ? "text-emerald-500"
+                                  : "text-indigo-500"
+                        )}
+                      />
+                      <span>{type}</span>
+                    </button>
+                  )
+                })}
               </div>
 
               {/* Optional Meal Title */}
@@ -562,102 +738,119 @@ export function CaptureFlowOverlay({
                 {stickers.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="space-y-2.5 rounded-xl border bg-card p-3"
+                    className="space-y-2 rounded-xl border bg-card p-2.5"
                   >
-                    <div className="flex items-center gap-2.5">
+                    {/* Row 1: Thumbnail + Full-width Name + Actions */}
+                    <div className="flex items-center gap-2">
                       {item.cutoutUrl && (
-                        <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-white bg-muted/60 p-0.5 shadow-sm ring-1 ring-border dark:border-zinc-700">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewItem({
+                              src: item.cutoutUrl!,
+                              label: item.name.trim() || `Objek #${idx + 1}`,
+                              caption: item.caption,
+                            })
+                          }
+                          aria-label={`Preview objek ${idx + 1}`}
+                          className="flex size-10 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-white bg-muted/60 p-0.5 shadow-xs ring-1 ring-border transition-transform hover:scale-105 active:scale-95 dark:border-zinc-700"
+                        >
                           <img
                             src={item.cutoutUrl}
                             alt={`Objek ${idx + 1}`}
-                            className="size-full object-contain drop-shadow-xs"
+                            className="size-full object-contain"
                           />
-                        </div>
+                        </button>
                       )}
-                      <div className="flex-1 space-y-1">
-                        <Label className="text-[11px] text-muted-foreground">
-                          Nama #{idx + 1}
-                        </Label>
-                        <Input
-                          placeholder="cth. Nasi Goreng"
-                          value={item.name}
-                          onChange={(e) =>
-                            handleUpdateSticker(item.id, {
-                              name: e.target.value,
-                            })
-                          }
-                          autoFocus={idx === 0}
-                        />
+                      <Input
+                        className="h-8 flex-1 text-sm"
+                        placeholder={`Nama #${idx + 1} (opsional)`}
+                        value={item.name}
+                        onChange={(e) =>
+                          handleUpdateSticker(item.id, {
+                            name: e.target.value,
+                          })
+                        }
+                      />
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {originalUrl && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 text-muted-foreground hover:text-amber-600"
+                            onClick={() => {
+                              setRecropTargetId(item.id)
+                              setCropPickerOpen(true)
+                            }}
+                            aria-label="Pilih ulang objek di gambar"
+                          >
+                            <IconCut className="size-3.5" />
+                          </Button>
+                        )}
+                        {stickers.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 text-muted-foreground hover:text-destructive"
+                            onClick={() => handleRemoveSticker(item.id)}
+                            aria-label="Hapus objek"
+                          >
+                            <IconTrash className="size-3.5" />
+                          </Button>
+                        )}
                       </div>
-                      {stickers.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="mt-5 size-8 text-muted-foreground hover:text-destructive"
-                          onClick={() => handleRemoveSticker(item.id)}
-                          aria-label="Hapus objek"
-                        >
-                          <IconTrash className="size-4" />
-                        </Button>
-                      )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="space-y-1">
-                        <Label className="text-[11px] text-muted-foreground">
-                          Harga (Rp)
-                        </Label>
-                        <Input
-                          inputMode="numeric"
-                          placeholder="15000"
-                          value={item.price}
-                          onChange={(e) =>
-                            handleUpdateSticker(item.id, {
-                              price: e.target.value,
-                            })
-                          }
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-[11px] text-muted-foreground">
-                          Kalori
-                        </Label>
-                        <Input
-                          inputMode="numeric"
-                          placeholder="350"
-                          value={item.calories}
-                          onChange={(e) =>
-                            handleUpdateSticker(item.id, {
-                              calories: e.target.value,
-                            })
-                          }
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-[11px] text-muted-foreground">
-                          Kategori
-                        </Label>
-                        <Select
-                          value={item.category}
-                          onValueChange={(v) =>
-                            handleUpdateSticker(item.id, {
-                              category: v as FoodCategory,
-                            })
-                          }
+                    {/* Row 2: Compact Harga | Kalori | Kategori */}
+                    <div className="grid grid-cols-12 gap-1.5">
+                      <Input
+                        inputMode="numeric"
+                        className="col-span-4 h-8 px-2.5 text-xs"
+                        placeholder="Rp 0"
+                        aria-label="Harga (Rp)"
+                        value={item.price}
+                        onChange={(e) =>
+                          handleUpdateSticker(item.id, {
+                            price: e.target.value,
+                          })
+                        }
+                      />
+                      <Input
+                        inputMode="numeric"
+                        className="col-span-3 h-8 px-2.5 text-xs"
+                        placeholder="kkal"
+                        aria-label="Kalori"
+                        value={item.calories}
+                        onChange={(e) =>
+                          handleUpdateSticker(item.id, {
+                            calories: e.target.value,
+                          })
+                        }
+                      />
+                      <Select
+                        value={item.category}
+                        onValueChange={(v) =>
+                          handleUpdateSticker(item.id, {
+                            category: v as FoodCategory,
+                          })
+                        }
+                      >
+                        <SelectTrigger
+                          size="sm"
+                          className="col-span-5 h-8 w-full px-2 text-xs"
                         >
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {FOOD_CATEGORIES.map((cat) => (
-                              <SelectItem key={cat} value={cat}>
-                                {CATEGORY_EMOJI[cat]} {cat}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {FOOD_CATEGORIES.map((cat) => (
+                            <SelectItem key={cat} value={cat}>
+                              {CATEGORY_EMOJI[cat]} {cat}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
                 ))}
@@ -678,6 +871,100 @@ export function CaptureFlowOverlay({
               </Button>
             </div>
           </footer>
+
+          {/* Fullscreen Cutout / Original Preview Modal */}
+          {previewItem && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Preview ${previewItem.label}`}
+              onClick={() => setPreviewItem(null)}
+              className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/80 p-5 backdrop-blur-md"
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                aria-label="Tutup preview"
+                className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 flex size-10 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md transition-transform active:scale-95"
+              >
+                <IconX className="size-5" />
+              </button>
+
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="animate-sticker-pop flex w-full max-w-sm flex-col items-center gap-4"
+              >
+                <div
+                  className={cn(
+                    "flex aspect-square w-full items-center justify-center overflow-hidden rounded-3xl border-4 border-white/90 p-4 shadow-2xl",
+                    previewItem.isOriginal
+                      ? "bg-black p-0"
+                      : previewBg === "checker"
+                        ? "bg-[repeating-conic-gradient(#e4e4e7_0%_25%,#ffffff_0%_50%)] bg-[length:20px_20px]"
+                        : previewBg === "light"
+                          ? "bg-white"
+                          : "bg-zinc-900"
+                  )}
+                >
+                  <img
+                    src={previewItem.src}
+                    alt={previewItem.label}
+                    className={cn(
+                      "size-full",
+                      previewItem.isOriginal
+                        ? "object-contain"
+                        : "object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.3)]"
+                    )}
+                  />
+                </div>
+
+                <div className="space-y-1 text-center text-white">
+                  <p className="text-base font-semibold">{previewItem.label}</p>
+                  {previewItem.caption && (
+                    <p className="text-xs text-white/70">
+                      {previewItem.caption}
+                    </p>
+                  )}
+                </div>
+
+                {!previewItem.isOriginal && (
+                  <div className="flex items-center gap-1.5 rounded-full bg-white/15 p-1 backdrop-blur-md">
+                    {(
+                      [
+                        { id: "checker", label: "Transparan" },
+                        { id: "light", label: "Terang" },
+                        { id: "dark", label: "Gelap" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPreviewBg(opt.id)}
+                        className={cn(
+                          "rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                          previewBg === opt.id
+                            ? "bg-white text-black"
+                            : "text-white/80 hover:text-white"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {/* Manual Object Picker / Crop Overlay */}
+          <ManualCropPicker
+            open={cropPickerOpen}
+            imageUrl={originalUrl}
+            onClose={() => {
+              setCropPickerOpen(false)
+              setRecropTargetId(null)
+            }}
+            onConfirm={handleCropConfirmed}
+          />
         </div>
       )}
     </div>
