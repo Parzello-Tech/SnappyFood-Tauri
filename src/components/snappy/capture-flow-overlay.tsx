@@ -532,16 +532,16 @@ export function CaptureFlowOverlay({
         className="hidden"
       />
 
-      {/* STEP 1: Pure Fullscreen Capture (No extra text/UI) */}
+      {/* STEP 1: Pure Camera Capture (native aspect ratio so preview matches saved photo) */}
       {step === "capture" && (
-        <div className="animate-camera-open relative flex flex-1 flex-col overflow-hidden bg-black">
+        <div className="animate-camera-open relative flex flex-1 items-center justify-center overflow-hidden bg-black">
           <video
             ref={videoRef}
             playsInline
             muted
             autoPlay
             className={cn(
-              "size-full object-cover transition-opacity duration-300",
+              "max-h-full max-w-full object-contain transition-opacity duration-300",
               facingMode === "user" && "-scale-x-100",
               cameraReady ? "opacity-100" : "opacity-0"
             )}
