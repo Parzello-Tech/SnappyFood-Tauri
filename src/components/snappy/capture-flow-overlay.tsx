@@ -51,7 +51,7 @@ import type {
   MealType,
 } from "@/types/food"
 
-type FlowStep = "capture" | "processing" | "details"
+type FlowStep = "capture" | "processing" | "reveal" | "details"
 
 interface DraftSticker {
   id: string
@@ -79,6 +79,7 @@ export function CaptureFlowOverlay({
   const streamRef = React.useRef<MediaStream | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const cancelRef = React.useRef(false)
+  const revealTimerRef = React.useRef<number | null>(null)
 
   const [step, setStep] = React.useState<FlowStep>("capture")
   const [facingMode, setFacingMode] = React.useState<"environment" | "user">(
@@ -298,6 +299,10 @@ export function CaptureFlowOverlay({
       ])
     } else {
       cancelRef.current = true
+      if (revealTimerRef.current) {
+        window.clearTimeout(revealTimerRef.current)
+        revealTimerRef.current = null
+      }
       stopCamera()
     }
   }, [open, stopCamera])
@@ -341,13 +346,23 @@ export function CaptureFlowOverlay({
 
     setUsedFallback(result.usedFallback)
     setStickers(generatedDrafts)
-    setStep("details")
 
     if (result.usedFallback) {
       toast.warning("BG Remover offline, menggunakan crop lokal.")
     } else if (result.objectCount > 1) {
       toast.success(`${result.objectCount} objek makanan dipisahkan!`)
     }
+
+    // Play engaging sticker burst reveal transition before entering Lengkapi Data
+    setStep("reveal")
+    if (revealTimerRef.current) {
+      window.clearTimeout(revealTimerRef.current)
+    }
+    revealTimerRef.current = window.setTimeout(() => {
+      if (!cancelRef.current) {
+        setStep("details")
+      }
+    }, 1080)
   }
 
   function handleShutter() {
@@ -667,9 +682,93 @@ export function CaptureFlowOverlay({
         </div>
       )}
 
+      {/* STEP 2.5: Theatrical Sticker Burst Reveal Transition */}
+      {step === "reveal" && (
+        <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black p-8">
+          {originalUrl && (
+            <img
+              src={originalUrl}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 size-full scale-110 object-cover opacity-20 blur-3xl"
+            />
+          )}
+
+          {/* Receding original photo frame */}
+          <div className="relative flex items-center justify-center">
+            <div className="animate-photo-recede relative size-56 overflow-hidden rounded-[28px] bg-zinc-900 shadow-2xl ring-1 ring-white/15 sm:size-64">
+              {originalUrl && (
+                <img
+                  src={originalUrl}
+                  alt="Foto asli"
+                  className="size-full object-cover"
+                />
+              )}
+            </div>
+
+            {/* Freshly extracted stickers bursting outward in a fan/arc */}
+            <div className="pointer-events-none absolute inset-0">
+              {uniqueStickers.map((stk, idx) => {
+                const count = uniqueStickers.length
+                const angleRad =
+                  count === 1
+                    ? -Math.PI / 2
+                    : count === 2
+                      ? idx === 0
+                        ? -Math.PI * 0.85
+                        : -Math.PI * 0.15
+                      : (idx / count) * Math.PI * 2 - Math.PI / 2
+                const dist = count === 1 ? 18 : count === 2 ? 96 : 112
+                const bx = Math.round(Math.cos(angleRad) * dist)
+                const by = Math.round(Math.sin(angleRad) * dist)
+                const br = (idx % 2 === 0 ? -1 : 1) * (8 + (idx % 3) * 4)
+                const src = stk.cutoutUrl ?? originalUrl
+
+                return (
+                  <div
+                    key={stk.id}
+                    className="animate-sticker-burst-out absolute top-1/2 left-1/2 flex size-24 items-center justify-center sm:size-28"
+                    style={
+                      {
+                        "--bx": `${bx}px`,
+                        "--by": `${by}px`,
+                        "--br": `${br}deg`,
+                        animationDelay: `${idx * 75}ms`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <span className="absolute -top-1 -left-1 z-10 flex size-5.5 items-center justify-center rounded-full bg-white text-[11px] font-bold text-zinc-950 shadow-md">
+                      {idx + 1}
+                    </span>
+                    {src && (
+                      <img
+                        src={src}
+                        alt={`Stiker ${idx + 1}`}
+                        className="size-full object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.45)]"
+                      />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Crisp confirmation pill */}
+          <div className="animate-reveal-pill-in absolute inset-x-0 bottom-[max(3rem,env(safe-area-inset-bottom))] flex justify-center">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/15 px-4 py-1.5 text-[13px] font-medium text-white shadow-lg backdrop-blur-xl">
+              <span>
+                {usedFallback
+                  ? "Crop lokal siap"
+                  : `${uniqueStickers.length} stiker siap!`}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* STEP 3: Result & Metadata Form */}
       {step === "details" && (
-        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
+        <div className="animate-details-enter flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
           {/* Header */}
           <header className="flex shrink-0 items-center justify-between border-b px-3 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
             <Button

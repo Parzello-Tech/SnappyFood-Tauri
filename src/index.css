@@ -395,3 +395,88 @@
 .animate-dot-wave {
   animation: dot-wave 1.2s ease-in-out infinite;
 }
+
+@keyframes photo-recede {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+    filter: blur(0px);
+  }
+  100% {
+    transform: scale(0.84);
+    opacity: 0.45;
+    filter: blur(3px);
+  }
+}
+
+@keyframes sticker-burst-out {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(
+        calc(-50% + var(--bx, 0px) * 1.12),
+        calc(-50% + var(--by, 0px) * 1.12)
+      )
+      scale(1.16)
+      rotate(var(--br, 8deg));
+  }
+  72% {
+    opacity: 1;
+    transform: translate(
+        calc(-50% + var(--bx, 0px)),
+        calc(-50% + var(--by, 0px))
+      )
+      scale(1)
+      rotate(calc(var(--br, 8deg) * 0.6));
+  }
+  100% {
+    opacity: 0.96;
+    transform: translate(
+        calc(-50% + var(--bx, 0px) * 0.96),
+        calc(-50% + var(--by, 0px) * 1.05 + 18px)
+      )
+      scale(0.92)
+      rotate(var(--br, 8deg));
+  }
+}
+
+@keyframes reveal-pill-in {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes details-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-photo-recede {
+  animation: photo-recede 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-sticker-burst-out {
+  animation: sticker-burst-out 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-reveal-pill-in {
+  animation: reveal-pill-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s both;
+}
+
+.animate-details-enter {
+  animation: details-enter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
