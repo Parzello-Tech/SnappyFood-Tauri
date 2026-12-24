@@ -20,10 +20,41 @@ import {
   getTodayIso,
 } from "@/data/food-data"
 import { foodDb } from "@/services/food-db"
+import { useRootBackGuard } from "@/hooks/use-back-history"
 import type { AppSettings, FoodSticker, MealLog } from "@/types/food"
 
 function App() {
   const [activeNav, setActiveNav] = React.useState("Hari Ini")
+  const [navHistory, setNavHistory] = React.useState<string[]>([])
+  const lastBackPressRef = React.useRef(0)
+
+  function handleSelectNav(next: string) {
+    if (next === activeNav) return
+    setNavHistory((prev) => [...prev, activeNav])
+    setActiveNav(next)
+  }
+
+  // Root Android Back handler: walk tab history back to "Hari Ini",
+  // and require double-back within 2s to exit from the home screen.
+  useRootBackGuard(() => {
+    if (navHistory.length > 0) {
+      const prevTab = navHistory[navHistory.length - 1]
+      setNavHistory((prev) => prev.slice(0, -1))
+      setActiveNav(prevTab)
+      return true
+    }
+    if (activeNav !== "Hari Ini") {
+      setActiveNav("Hari Ini")
+      return true
+    }
+    const now = Date.now()
+    if (now - lastBackPressRef.current < 2000) {
+      return false // allow exit
+    }
+    lastBackPressRef.current = now
+    toast("Tekan kembali sekali lagi untuk keluar")
+    return true
+  })
   const [meals, setMeals] = React.useState<MealLog[]>([])
   const [settings, setSettings] = React.useState<AppSettings>({
     dailyBudget: 120000,
@@ -268,7 +299,7 @@ function App() {
         </SidebarInset>
 
         <CaptureFab onClick={() => setCaptureOpen(true)} />
-        <MobileBottomBar activeItem={activeNav} onSelect={setActiveNav} />
+        <MobileBottomBar activeItem={activeNav} onSelect={handleSelectNav} />
       </SidebarProvider>
 
       <CaptureFlowOverlay

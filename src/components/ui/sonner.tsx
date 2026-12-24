@@ -1,10 +1,10 @@
 import {
-  CircleCheckIcon,
-  InfoIcon,
-  Loader2Icon,
-  OctagonXIcon,
-  TriangleAlertIcon,
-} from "lucide-react"
+  IconAlertTriangle as TriangleAlertIcon,
+  IconCircleCheck as CircleCheckIcon,
+  IconCircleX as OctagonXIcon,
+  IconInfoCircle as InfoIcon,
+  IconLoader2 as Loader2Icon,
+} from "@tabler/icons-react"
 import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 

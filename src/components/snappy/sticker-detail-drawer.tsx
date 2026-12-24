@@ -27,6 +27,7 @@ import {
   CATEGORY_TINT,
   FOOD_CATEGORIES,
 } from "@/data/food-data"
+import { useBackHistory } from "@/hooks/use-back-history"
 import type { FoodCategory, FoodSticker } from "@/types/food"
 
 interface StickerDetailDrawerProps {
@@ -53,6 +54,8 @@ export function StickerDetailDrawer({
   const [calories, setCalories] = React.useState("")
   const [category, setCategory] = React.useState<FoodCategory>("Makanan Utama")
   const [note, setNote] = React.useState("")
+
+  useBackHistory(open && Boolean(sticker), () => onOpenChange(false), "sticker-drawer")
 
   React.useEffect(() => {
     if (sticker) {

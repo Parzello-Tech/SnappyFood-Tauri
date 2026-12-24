@@ -18,6 +18,7 @@ import { toast } from "sonner"
 import { ManualCropPicker } from "@/components/snappy/manual-crop-picker"
 import { MealTypePills } from "@/components/snappy/meal-type-pills"
 import { PhotoZoomViewer } from "@/components/snappy/photo-zoom-viewer"
+import { useBackHistory } from "@/hooks/use-back-history"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -89,6 +90,27 @@ export function MealDetailOverlay({
   const [zoomPhotoOpen, setZoomPhotoOpen] = React.useState(false)
   const [cropPickerOpen, setCropPickerOpen] = React.useState(false)
   const [recropTargetId, setRecropTargetId] = React.useState<string | null>(null)
+
+  // Register every layer in LIFO order on the Android back stack
+  useBackHistory(open && Boolean(meal), () => onOpenChange(false), "meal-detail")
+  useBackHistory(
+    open && Boolean(previewItem),
+    () => setPreviewItem(null),
+    "detail-sticker-preview"
+  )
+  useBackHistory(
+    open && zoomPhotoOpen,
+    () => setZoomPhotoOpen(false),
+    "detail-photo-zoom"
+  )
+  useBackHistory(
+    open && cropPickerOpen,
+    () => {
+      setCropPickerOpen(false)
+      setRecropTargetId(null)
+    },
+    "detail-crop-picker"
+  )
 
   React.useEffect(() => {
     if (open && meal) {
