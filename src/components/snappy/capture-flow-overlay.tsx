@@ -1,5 +1,7 @@
 import * as React from "react"
 import {
+  IconBolt,
+  IconBoltOff,
   IconCalendar,
   IconCameraRotate,
   IconCash,
@@ -79,6 +81,10 @@ export function CaptureFlowOverlay({
   const [facingMode, setFacingMode] = React.useState<"environment" | "user">(
     "environment"
   )
+  const [videoDevices, setVideoDevices] = React.useState<MediaDeviceInfo[]>([])
+  const [activeDeviceId, setActiveDeviceId] = React.useState<string | null>(null)
+  const [torchSupported, setTorchSupported] = React.useState(false)
+  const [torchOn, setTorchOn] = React.useState(false)
   const [cameraReady, setCameraReady] = React.useState(false)
   const [flashing, setFlashing] = React.useState(false)
   const [originalUrl, setOriginalUrl] = React.useState<string | null>(null)
@@ -114,30 +120,133 @@ export function CaptureFlowOverlay({
 
   const stopCamera = React.useCallback(() => {
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop())
+      streamRef.current.getTracks().forEach((t) => {
+        try {
+          if (t.kind === "video") {
+            void t.applyConstraints({
+              advanced: [{ torch: false } as MediaTrackConstraintSet],
+            }).catch(() => {})
+          }
+        } catch {
+          // ignore
+        }
+        t.stop()
+      })
       streamRef.current = null
     }
+    setTorchOn(false)
+    setTorchSupported(false)
     setCameraReady(false)
   }, [])
 
   const startCamera = React.useCallback(async () => {
     stopCamera()
     if (!navigator.mediaDevices?.getUserMedia) return
+
+    // Tiny pause so Android Camera2 fully releases the previous lens before switching
+    await new Promise((r) => window.setTimeout(r, 80))
+
+    const baseVideo: MediaTrackConstraints = activeDeviceId
+      ? {
+          deviceId: { exact: activeDeviceId },
+          width: { ideal: 1920, max: 4096 },
+          height: { ideal: 1080, max: 4096 },
+        }
+      : {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1920, max: 4096 },
+          height: { ideal: 1080, max: 4096 },
+        }
+
+    let stream: MediaStream | null = null
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode },
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: baseVideo,
         audio: false,
       })
-      streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play().catch(() => {})
-      }
-      setCameraReady(true)
     } catch {
-      setCameraReady(false)
+      // Fallback without resolution constraints if device rejects ideal size
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: activeDeviceId
+            ? { deviceId: { exact: activeDeviceId } }
+            : { facingMode },
+          audio: false,
+        })
+      } catch {
+        setCameraReady(false)
+        return
+      }
     }
-  }, [facingMode, stopCamera])
+
+    if (cancelRef.current || !stream) {
+      stream?.getTracks().forEach((t) => t.stop())
+      return
+    }
+
+    streamRef.current = stream
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream
+      await videoRef.current.play().catch(() => {})
+    }
+
+    // Detect torch/flash capability
+    const videoTrack = stream.getVideoTracks()[0]
+    if (videoTrack) {
+      try {
+        const caps = videoTrack.getCapabilities?.() as
+          | (MediaTrackCapabilities & { torch?: boolean })
+          | undefined
+        setTorchSupported(Boolean(caps?.torch))
+      } catch {
+        setTorchSupported(false)
+      }
+      // Track active device id
+      const settings = videoTrack.getSettings?.()
+      if (settings?.facingMode === "user" || settings?.facingMode === "environment") {
+        setFacingMode(settings.facingMode)
+      }
+    }
+
+    // Enumerate available camera sources once permission is granted
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      const cams = devices.filter((d) => d.kind === "videoinput")
+      setVideoDevices(cams)
+    } catch {
+      // ignore
+    }
+
+    setCameraReady(true)
+  }, [activeDeviceId, facingMode, stopCamera])
+
+  async function handleToggleTorch() {
+    const track = streamRef.current?.getVideoTracks()[0]
+    if (!track || !torchSupported) return
+    const next = !torchOn
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      })
+      setTorchOn(next)
+    } catch {
+      toast.warning("Flash tidak didukung pada lensa ini")
+    }
+  }
+
+  function handleFlipCamera() {
+    if (videoDevices.length > 1) {
+      const currentTrack = streamRef.current?.getVideoTracks()[0]
+      const currentId =
+        activeDeviceId ?? currentTrack?.getSettings?.().deviceId ?? null
+      const curIdx = videoDevices.findIndex((d) => d.deviceId === currentId)
+      const nextIdx = (curIdx + 1) % videoDevices.length
+      setActiveDeviceId(videoDevices[nextIdx].deviceId)
+      return
+    }
+    setActiveDeviceId(null)
+    setFacingMode((m) => (m === "environment" ? "user" : "environment"))
+  }
 
   // Reset and manage camera lifecycle when opened/closed
   React.useEffect(() => {
@@ -150,6 +259,8 @@ export function CaptureFlowOverlay({
       setZoomPhotoOpen(false)
       setCropPickerOpen(false)
       setRecropTargetId(null)
+      setActiveDeviceId(null)
+      setTorchOn(false)
       setTitle("")
       const now = new Date()
       setDate(getTodayIso())
@@ -228,15 +339,23 @@ export function CaptureFlowOverlay({
 
     if (cameraReady && videoRef.current) {
       const video = videoRef.current
-      const canvas = document.createElement("canvas")
-      canvas.width = video.videoWidth || 1080
-      canvas.height = video.videoHeight || 1080
-      const ctx = canvas.getContext("2d")
-      if (ctx) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.9)
-        window.setTimeout(() => void beginProcessing(dataUrl), 120)
-        return
+      const w = video.videoWidth
+      const h = video.videoHeight
+      if (w > 0 && h > 0) {
+        const canvas = document.createElement("canvas")
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext("2d")
+        if (ctx) {
+          if (facingMode === "user") {
+            ctx.translate(w, 0)
+            ctx.scale(-1, 1)
+          }
+          ctx.drawImage(video, 0, 0, w, h)
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.94)
+          window.setTimeout(() => void beginProcessing(dataUrl), 120)
+          return
+        }
       }
     }
     fileInputRef.current?.click()
@@ -382,11 +501,11 @@ export function CaptureFlowOverlay({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black">
+      {/* Gallery / File Manager picker (NO capture attribute so Android opens picker/files!) */}
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*"
-        capture="environment"
         onChange={handleFilePick}
         className="hidden"
       />
@@ -401,6 +520,7 @@ export function CaptureFlowOverlay({
             autoPlay
             className={cn(
               "size-full object-cover transition-opacity duration-300",
+              facingMode === "user" && "-scale-x-100",
               cameraReady ? "opacity-100" : "opacity-0"
             )}
           />
@@ -431,7 +551,7 @@ export function CaptureFlowOverlay({
             <div className="animate-camera-flash pointer-events-none absolute inset-0 bg-white" />
           )}
 
-          {/* Top-left Close only */}
+          {/* Top-left Close */}
           <button
             type="button"
             onClick={() => onOpenChange(false)}
@@ -441,12 +561,33 @@ export function CaptureFlowOverlay({
             <IconX className="size-5" />
           </button>
 
+          {/* Top-right Flash / Torch Toggle */}
+          {cameraReady && torchSupported && (
+            <button
+              type="button"
+              onClick={() => void handleToggleTorch()}
+              aria-label={torchOn ? "Matikan flash" : "Nyalakan flash"}
+              className={cn(
+                "animate-camera-controls-in absolute top-[max(1rem,env(safe-area-inset-top))] right-4 flex size-10 items-center justify-center rounded-full backdrop-blur-md transition-all active:scale-95",
+                torchOn
+                  ? "bg-amber-400 text-black shadow-lg"
+                  : "bg-black/50 text-white"
+              )}
+            >
+              {torchOn ? (
+                <IconBolt className="size-5" />
+              ) : (
+                <IconBoltOff className="size-5" />
+              )}
+            </button>
+          )}
+
           {/* Bottom Camera Controls only */}
           <div className="animate-camera-controls-in absolute inset-x-0 bottom-[max(2rem,env(safe-area-inset-bottom))] flex items-center justify-around px-8">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              aria-label="Galeri"
+              aria-label="Galeri atau file"
               className="flex size-12 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition-transform active:scale-95"
             >
               <IconPhoto className="size-6" />
@@ -463,12 +604,8 @@ export function CaptureFlowOverlay({
 
             <button
               type="button"
-              onClick={() =>
-                setFacingMode((m) =>
-                  m === "environment" ? "user" : "environment"
-                )
-              }
-              aria-label="Putar kamera"
+              onClick={handleFlipCamera}
+              aria-label="Ganti kamera"
               className="flex size-12 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition-transform active:scale-95"
             >
               <IconCameraRotate className="size-6" />

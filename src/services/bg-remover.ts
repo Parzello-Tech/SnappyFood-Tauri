@@ -45,42 +45,14 @@ interface GradioGalleryItem {
 }
 
 /**
- * Resize large photos slightly before upload so CPU inference & upload stay fast.
+ * Convert data URL straight to Blob while preserving exact original resolution.
  */
-async function resizeDataUrlToBlob(
-  dataUrl: string,
-  maxSize = 1280
-): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => {
-      let { width, height } = img
-      if (width > maxSize || height > maxSize) {
-        const scale = maxSize / Math.max(width, height)
-        width = Math.round(width * scale)
-        height = Math.round(height * scale)
-      }
-      const canvas = document.createElement("canvas")
-      canvas.width = width
-      canvas.height = height
-      const ctx = canvas.getContext("2d")
-      if (!ctx) {
-        reject(new Error("Canvas context unavailable"))
-        return
-      }
-      ctx.drawImage(img, 0, 0, width, height)
-      canvas.toBlob(
-        (blob) => {
-          if (blob) resolve(blob)
-          else reject(new Error("Gagal mengonversi gambar"))
-        },
-        "image/jpeg",
-        0.88
-      )
-    }
-    img.onerror = () => reject(new Error("Gagal memuat gambar untuk diproses"))
-    img.src = dataUrl
-  })
+async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
+  const res = await fetch(dataUrl)
+  if (!res.ok) {
+    throw new Error("Gagal menyiapkan gambar untuk di-upload")
+  }
+  return res.blob()
 }
 
 async function urlToDataUrl(url: string): Promise<string> {
@@ -185,10 +157,15 @@ export async function removeFoodBackground(
   } = options
 
   try {
-    // Step 1: Upload photo
-    const blob = await resizeDataUrlToBlob(originalDataUrl)
+    // Step 1: Upload photo at original resolution
+    const blob = await dataUrlToBlob(originalDataUrl)
+    const ext = blob.type.includes("png")
+      ? "png"
+      : blob.type.includes("webp")
+        ? "webp"
+        : "jpg"
     const formData = new FormData()
-    formData.append("files", blob, "food.jpg")
+    formData.append("files", blob, `food.${ext}`)
 
     const uploadRes = await fetch(`${BG_REMOVER_BASE_URL}/gradio_api/upload`, {
       method: "POST",

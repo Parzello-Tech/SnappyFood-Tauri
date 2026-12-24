@@ -106,7 +106,7 @@ Snappy Food menggunakan Hugging Face Space **[itsprzvl/BGRemover](https://huggin
 | 13 | `min_object_area` | `number` | `2.0` | `0.5–15.0` (batas minimum luas objek dalam `%`) |
 
 ### Catatan Integrasi di Snappy Food
-- Foto otomatis diperkecil ke maks. `1280px` (JPEG quality `0.88`) sebelum di-upload agar proses cepat.
+- Foto dikirim langsung pada **resolusi asli** tanpa diperkecil sebelum di-upload agar hasil potongan stiker tetap tajam.
 - Jika API mendeteksi **lebih dari 1 objek** dalam 1 foto, form **Lengkapi Data** otomatis membuat 1 kartu input per objek lengkap dengan preview stiker masing-masing.
 - Semua file stiker hasil API langsung diunduh menjadi data URL lalu disimpan permanen ke `AppData/photos/` lewat SQLite.
 - Jika perangkat sedang **offline** atau Space tidak dapat dijangkau, aplikasi otomatis **fallback ke crop lokal** (Canvas) agar pencatatan tetap bisa dilanjutkan.
