@@ -1,19 +1,23 @@
 import * as React from "react"
 import {
   IconPlus,
+  IconSearch,
   IconTrash,
+  IconX,
 } from "@tabler/icons-react"
 
 import { StickerChip } from "@/components/snappy/sticker-chip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { formatRupiah, MEAL_TYPES } from "@/data/food-data"
 import { cn } from "@/lib/utils"
 import type { FoodSticker, MealLog, MealType } from "@/types/food"
 
 interface MealStickerFeedProps {
   meals: MealLog[]
+  onSelectMeal: (meal: MealLog) => void
   onSelectSticker: (mealId: string, sticker: FoodSticker) => void
   onAddStickerToMeal: (mealId: string) => void
   onDeleteMeal: (mealId: string) => void
@@ -22,28 +26,74 @@ interface MealStickerFeedProps {
 
 export function MealStickerFeed({
   meals,
+  onSelectMeal,
   onSelectSticker,
   onAddStickerToMeal,
   onDeleteMeal,
   onOpenCapture,
 }: MealStickerFeedProps) {
   const [filter, setFilter] = React.useState<"Semua" | MealType>("Semua")
+  const [query, setQuery] = React.useState("")
+
+  const normalizedQuery = query.trim().toLowerCase()
 
   const allStickers = React.useMemo(
     () =>
       meals.flatMap((meal) =>
-        meal.stickers.map((sticker) => ({ mealId: meal.id, sticker }))
+        meal.stickers
+          .filter(
+            (sticker) =>
+              !normalizedQuery ||
+              sticker.name.toLowerCase().includes(normalizedQuery) ||
+              sticker.category.toLowerCase().includes(normalizedQuery)
+          )
+          .map((sticker) => ({ mealId: meal.id, sticker }))
       ),
-    [meals]
+    [meals, normalizedQuery]
   )
 
   const filteredMeals = React.useMemo(() => {
-    if (filter === "Semua") return meals
-    return meals.filter((m) => m.mealType === filter)
-  }, [meals, filter])
+    return meals.filter((m) => {
+      if (filter !== "Semua" && m.mealType !== filter) return false
+      if (!normalizedQuery) return true
+      return (
+        m.title.toLowerCase().includes(normalizedQuery) ||
+        m.mealType.toLowerCase().includes(normalizedQuery) ||
+        (m.location?.toLowerCase().includes(normalizedQuery) ?? false) ||
+        m.stickers.some(
+          (s) =>
+            s.name.toLowerCase().includes(normalizedQuery) ||
+            s.category.toLowerCase().includes(normalizedQuery)
+        )
+      )
+    })
+  }, [meals, filter, normalizedQuery])
 
   return (
     <div className="space-y-4">
+      {/* Search Bar */}
+      <div className="relative">
+        <IconSearch className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Cari makanan, stiker, atau lokasi..."
+          aria-label="Cari catatan makan"
+          className="h-9 rounded-full bg-muted/40 pr-8 pl-9 text-sm"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            aria-label="Hapus pencarian"
+            className="absolute top-1/2 right-2.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <IconX className="size-3.5" />
+          </button>
+        )}
+      </div>
+
       {/* Minimal Sticker Strip */}
       <div className="space-y-2">
         <div className="flex items-center justify-between px-0.5">
@@ -86,7 +136,7 @@ export function MealStickerFeed({
           </span>
         </div>
 
-        <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
+        <div className="no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
           {(["Semua", ...MEAL_TYPES] as const).map((tab) => {
             const active = filter === tab
             return (
@@ -108,7 +158,7 @@ export function MealStickerFeed({
         </div>
       </div>
 
-      {/* Horizontal Meal Cards (thumbnail left, content right) */}
+      {/* Horizontal Meal Cards (clean standard Card, thumbnail left, content right) */}
       <div className="flex flex-col gap-3">
         {filteredMeals.length === 0 ? (
           <Card className="py-0">
@@ -128,7 +178,11 @@ export function MealStickerFeed({
             )
 
             return (
-              <Card key={meal.id} className="overflow-hidden py-0">
+              <Card
+                key={meal.id}
+                onClick={() => onSelectMeal(meal)}
+                className="cursor-pointer overflow-hidden py-0 transition-colors hover:bg-accent/30 active:scale-[0.99]"
+              >
                 <div className="flex flex-row items-stretch">
                   {/* Left Thumbnail */}
                   <div
@@ -178,7 +232,10 @@ export function MealStickerFeed({
                         size="icon"
                         className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
                         aria-label={`Hapus ${meal.title}`}
-                        onClick={() => onDeleteMeal(meal.id)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onDeleteMeal(meal.id)
+                        }}
                       >
                         <IconTrash className="size-3.5" />
                       </Button>
@@ -190,7 +247,10 @@ export function MealStickerFeed({
                         <button
                           key={sticker.id}
                           type="button"
-                          onClick={() => onSelectSticker(meal.id, sticker)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onSelectSticker(meal.id, sticker)
+                          }}
                           className="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-accent"
                         >
                           {sticker.cutoutUrl ? (
@@ -207,7 +267,10 @@ export function MealStickerFeed({
                       ))}
                       <button
                         type="button"
-                        onClick={() => onAddStickerToMeal(meal.id)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onAddStickerToMeal(meal.id)
+                        }}
                         className="inline-flex items-center justify-center rounded-full border border-dashed px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
                         aria-label="Tambah stiker"
                       >

@@ -7,7 +7,11 @@ CREATE TABLE IF NOT EXISTS meals (
     date                TEXT NOT NULL,              -- YYYY-MM-DD
     time                TEXT NOT NULL,              -- HH:mm
     meal_type           TEXT NOT NULL CHECK (
-                            meal_type IN ('sarapan', 'makan_siang', 'camilan', 'makan_malam')
+                            meal_type IN (
+                                'sarapan', 'makan_siang', 'makan_malam',
+                                'camilan', 'dessert', 'minuman',
+                                'coffeeshop', 'restoran', 'jajan_malam'
+                            )
                         ),
     title               TEXT NOT NULL,
     location            TEXT,

@@ -1,13 +1,18 @@
 use serde::{Deserialize, Serialize};
 
-/// Waktu makan harian
+/// Waktu / kategori momen makan harian
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MealType {
     Sarapan,
     MakanSiang,
-    Camilan,
     MakanMalam,
+    Camilan,
+    Dessert,
+    Minuman,
+    Coffeeshop,
+    Restoran,
+    JajanMalam,
 }
 
 /// Kategori objek makanan pada stiker

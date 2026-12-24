@@ -1,20 +1,24 @@
 import * as React from "react"
 import {
+  IconCalendar,
   IconCameraRotate,
+  IconCash,
   IconChevronLeft,
-  IconCookie,
+  IconClock,
   IconCut,
-  IconMoon,
+  IconFlame,
+  IconNotes,
   IconPhoto,
   IconPlus,
-  IconSun,
-  IconSunrise,
+  IconToolsKitchen2,
   IconTrash,
   IconX,
 } from "@tabler/icons-react"
 import { toast } from "sonner"
 
 import { ManualCropPicker } from "@/components/snappy/manual-crop-picker"
+import { MealTypePills } from "@/components/snappy/meal-type-pills"
+import { PhotoZoomViewer } from "@/components/snappy/photo-zoom-viewer"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -31,7 +35,6 @@ import {
   CATEGORY_TINT,
   FOOD_CATEGORIES,
   getTodayIso,
-  MEAL_TYPES,
 } from "@/data/food-data"
 import { removeFoodBackground } from "@/services/bg-remover"
 import { cn } from "@/lib/utils"
@@ -90,11 +93,14 @@ export function CaptureFlowOverlay({
   const [previewBg, setPreviewBg] = React.useState<"checker" | "light" | "dark">(
     "checker"
   )
+  const [zoomPhotoOpen, setZoomPhotoOpen] = React.useState(false)
   const [cropPickerOpen, setCropPickerOpen] = React.useState(false)
   const [recropTargetId, setRecropTargetId] = React.useState<string | null>(null)
 
   // Step 3 form state
   const [title, setTitle] = React.useState("")
+  const [date, setDate] = React.useState(getTodayIso)
+  const [time, setTime] = React.useState("12:00")
   const [mealType, setMealType] = React.useState<MealType>("Makan Siang")
   const [stickers, setStickers] = React.useState<DraftSticker[]>([
     {
@@ -141,9 +147,17 @@ export function CaptureFlowOverlay({
       setOriginalUrl(null)
       setUsedFallback(false)
       setPreviewItem(null)
+      setZoomPhotoOpen(false)
       setCropPickerOpen(false)
       setRecropTargetId(null)
       setTitle("")
+      const now = new Date()
+      setDate(getTodayIso())
+      setTime(
+        `${String(now.getHours()).padStart(2, "0")}:${String(
+          now.getMinutes()
+        ).padStart(2, "0")}`
+      )
       setMealType("Makan Siang")
       setStickers([
         {
@@ -194,6 +208,7 @@ export function CaptureFlowOverlay({
       category: i === 0 ? "Makanan Utama" : "Camilan",
       cutoutUrl: item.cutoutUrl,
       caption: item.caption,
+      bbox: item.bbox,
     }))
 
     setUsedFallback(result.usedFallback)
@@ -328,8 +343,8 @@ export function CaptureFlowOverlay({
 
     onSaveMeal({
       id: `meal-${Date.now()}`,
-      date: getTodayIso(),
-      time: `${hh}:${mm}`,
+      date: date || getTodayIso(),
+      time: time || `${hh}:${mm}`,
       mealType,
       title: title.trim() || validStickers[0].name,
       mood: "Enak banget",
@@ -557,11 +572,7 @@ export function CaptureFlowOverlay({
                 type="button"
                 onClick={() => {
                   if (originalUrl) {
-                    setPreviewItem({
-                      src: originalUrl,
-                      label: "Foto Asli",
-                      isOriginal: true,
-                    })
+                    setZoomPhotoOpen(true)
                   }
                 }}
                 aria-label="Preview foto asli"
@@ -641,6 +652,9 @@ export function CaptureFlowOverlay({
                           )}
                           style={{ animationDelay: `${idx * 240}ms` }}
                         >
+                          <span className="pointer-events-none absolute -top-0.5 -left-0.5 z-10 flex size-4.5 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-white shadow-sm ring-1 ring-white dark:bg-white dark:text-zinc-950 dark:ring-zinc-900">
+                            {idx + 1}
+                          </span>
                           {src ? (
                             <img
                               src={src}
@@ -660,61 +674,44 @@ export function CaptureFlowOverlay({
             </div>
 
             <div className="animate-slide-up-soft space-y-5">
-              {/* Meal Type Pills (horizontal scroll, no scrollbar, with icons) */}
-              <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-0.5">
-                {MEAL_TYPES.map((type) => {
-                  const active = mealType === type
-                  const Icon =
-                    type === "Sarapan"
-                      ? IconSunrise
-                      : type === "Makan Siang"
-                        ? IconSun
-                        : type === "Camilan"
-                          ? IconCookie
-                          : IconMoon
-                  return (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => setMealType(type)}
-                      className={cn(
-                        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-all active:scale-95",
-                        active
-                          ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                          : "border-border/80 bg-muted/40 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      )}
-                    >
-                      <Icon
-                        className={cn(
-                          "size-3.5",
-                          active
-                            ? "text-amber-300"
-                            : type === "Sarapan"
-                              ? "text-amber-500"
-                              : type === "Makan Siang"
-                                ? "text-orange-500"
-                                : type === "Camilan"
-                                  ? "text-emerald-500"
-                                  : "text-indigo-500"
-                        )}
-                      />
-                      <span>{type}</span>
-                    </button>
-                  )
-                })}
-              </div>
+              {/* Meal Type Pills (monochrome icons, horizontal scroll) */}
+              <MealTypePills value={mealType} onChange={setMealType} />
 
-              {/* Optional Meal Title */}
-              <div className="space-y-1.5">
-                <Label htmlFor="detail-title" className="text-xs">
-                  Judul Catatan (opsional)
-                </Label>
+              {/* Optional Meal Title (minimal with icon) */}
+              <div className="relative">
+                <IconNotes className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="detail-title"
-                  placeholder="cth. Makan Siang Kantin"
+                  className="h-9 pl-8.5 text-sm"
+                  placeholder="Judul catatan (opsional)"
+                  aria-label="Judul catatan"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
+              </div>
+
+              {/* Date & Time Row (minimal with icons) */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="relative">
+                  <IconCalendar className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="date"
+                    className="h-9 pl-8 text-xs"
+                    aria-label="Tanggal"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                  />
+                </div>
+                <div className="relative">
+                  <IconClock className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="time"
+                    className="h-9 pl-8 text-xs"
+                    aria-label="Waktu"
+                    value={time}
+                    onChange={(e) => setTime(e.target.value)}
+                  />
+                </div>
               </div>
 
               {/* Sticker Objects */}
@@ -740,7 +737,7 @@ export function CaptureFlowOverlay({
                     key={item.id}
                     className="space-y-2 rounded-xl border bg-card p-2.5"
                   >
-                    {/* Row 1: Thumbnail + Full-width Name + Actions */}
+                    {/* Row 1: Numbered Thumbnail + Name with Icon + Actions */}
                     <div className="flex items-center gap-2">
                       {item.cutoutUrl && (
                         <button
@@ -753,32 +750,39 @@ export function CaptureFlowOverlay({
                             })
                           }
                           aria-label={`Preview objek ${idx + 1}`}
-                          className="flex size-10 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-white bg-muted/60 p-0.5 shadow-xs ring-1 ring-border transition-transform hover:scale-105 active:scale-95 dark:border-zinc-700"
+                          className="relative flex size-10 shrink-0 cursor-zoom-in items-center justify-center overflow-visible rounded-lg border border-white bg-muted/60 p-0.5 shadow-xs ring-1 ring-border transition-transform hover:scale-105 active:scale-95 dark:border-zinc-700"
                         >
+                          <span className="pointer-events-none absolute -top-1.5 -left-1.5 z-10 flex size-4.5 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-white shadow-sm ring-1 ring-white dark:bg-white dark:text-zinc-950 dark:ring-zinc-900">
+                            {idx + 1}
+                          </span>
                           <img
                             src={item.cutoutUrl}
                             alt={`Objek ${idx + 1}`}
-                            className="size-full object-contain"
+                            className="size-full rounded-md object-contain"
                           />
                         </button>
                       )}
-                      <Input
-                        className="h-8 flex-1 text-sm"
-                        placeholder={`Nama #${idx + 1} (opsional)`}
-                        value={item.name}
-                        onChange={(e) =>
-                          handleUpdateSticker(item.id, {
-                            name: e.target.value,
-                          })
-                        }
-                      />
+                      <div className="relative flex-1">
+                        <IconToolsKitchen2 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          className="h-8 pl-8 text-sm"
+                          placeholder={`Nama #${idx + 1} (opsional)`}
+                          aria-label={`Nama objek ${idx + 1}`}
+                          value={item.name}
+                          onChange={(e) =>
+                            handleUpdateSticker(item.id, {
+                              name: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
                       <div className="flex shrink-0 items-center gap-0.5">
                         {originalUrl && (
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-7 text-muted-foreground hover:text-amber-600"
+                            className="size-7 text-muted-foreground hover:text-foreground"
                             onClick={() => {
                               setRecropTargetId(item.id)
                               setCropPickerOpen(true)
@@ -803,32 +807,38 @@ export function CaptureFlowOverlay({
                       </div>
                     </div>
 
-                    {/* Row 2: Compact Harga | Kalori | Kategori */}
+                    {/* Row 2: Compact Harga | Kalori | Kategori with Icons */}
                     <div className="grid grid-cols-12 gap-1.5">
-                      <Input
-                        inputMode="numeric"
-                        className="col-span-4 h-8 px-2.5 text-xs"
-                        placeholder="Rp 0"
-                        aria-label="Harga (Rp)"
-                        value={item.price}
-                        onChange={(e) =>
-                          handleUpdateSticker(item.id, {
-                            price: e.target.value,
-                          })
-                        }
-                      />
-                      <Input
-                        inputMode="numeric"
-                        className="col-span-3 h-8 px-2.5 text-xs"
-                        placeholder="kkal"
-                        aria-label="Kalori"
-                        value={item.calories}
-                        onChange={(e) =>
-                          handleUpdateSticker(item.id, {
-                            calories: e.target.value,
-                          })
-                        }
-                      />
+                      <div className="relative col-span-4">
+                        <IconCash className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-emerald-600/80 dark:text-emerald-400" />
+                        <Input
+                          inputMode="numeric"
+                          className="h-8 pr-2 pl-7 text-xs"
+                          placeholder="Rp 0"
+                          aria-label="Harga (Rp)"
+                          value={item.price}
+                          onChange={(e) =>
+                            handleUpdateSticker(item.id, {
+                              price: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="relative col-span-3">
+                        <IconFlame className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-orange-500/85" />
+                        <Input
+                          inputMode="numeric"
+                          className="h-8 pr-2 pl-7 text-xs"
+                          placeholder="kkal"
+                          aria-label="Kalori"
+                          value={item.calories}
+                          onChange={(e) =>
+                            handleUpdateSticker(item.id, {
+                              calories: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
                       <Select
                         value={item.category}
                         onValueChange={(v) =>
@@ -955,6 +965,38 @@ export function CaptureFlowOverlay({
               </div>
             </div>
           )}
+          {/* Fullscreen Original Photo Zoom Viewer */}
+          <PhotoZoomViewer
+            open={zoomPhotoOpen}
+            src={originalUrl}
+            title="Foto Asli"
+            highlights={stickers
+              .map((s, idx) =>
+                s.bbox
+                  ? {
+                      id: s.id,
+                      index: idx + 1,
+                      label: s.name.trim() || `Objek #${idx + 1}`,
+                      bbox: s.bbox,
+                    }
+                  : null
+              )
+              .filter((x): x is NonNullable<typeof x> => Boolean(x))}
+            onHighlightClick={(id) => {
+              const idx = stickers.findIndex((s) => s.id === id)
+              const target = stickers[idx]
+              if (target?.cutoutUrl) {
+                setZoomPhotoOpen(false)
+                setPreviewItem({
+                  src: target.cutoutUrl,
+                  label: target.name.trim() || `Objek #${idx + 1}`,
+                  caption: target.caption,
+                })
+              }
+            }}
+            onClose={() => setZoomPhotoOpen(false)}
+          />
+
           {/* Manual Object Picker / Crop Overlay */}
           <ManualCropPicker
             open={cropPickerOpen}

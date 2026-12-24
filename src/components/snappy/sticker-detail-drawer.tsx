@@ -1,18 +1,20 @@
 import * as React from "react"
-import { IconTrash } from "@tabler/icons-react"
+import {
+  IconCash,
+  IconFlame,
+  IconNotes,
+  IconToolsKitchen2,
+  IconTrash,
+} from "@tabler/icons-react"
 
 import { Button } from "@/components/ui/button"
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import {
   Select,
   SelectContent,
@@ -66,11 +68,11 @@ export function StickerDetailDrawer({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!mealId || !sticker || !name.trim()) return
+    if (!mealId || !sticker) return
 
     onSave(mealId, {
       ...sticker,
-      name: name.trim(),
+      name: name.trim() || sticker.name || "Makanan",
       price: Number(price.replace(/\D/g, "")) || 0,
       calories: Number(calories.replace(/\D/g, "")) || undefined,
       category,
@@ -84,73 +86,76 @@ export function StickerDetailDrawer({
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent>
-        <div className="mx-auto w-full max-w-md">
-          <DrawerHeader>
-            <DrawerTitle>
-              {isNew ? "Tambah Stiker Baru" : "Edit Stiker Makanan"}
+        <div className="mx-auto w-full max-w-md pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <DrawerHeader className="pb-2 pt-2">
+            <DrawerTitle className="text-center text-sm font-semibold">
+              {isNew ? "Tambah Stiker" : "Stiker"}
             </DrawerTitle>
-            <DrawerDescription>
-              Atur nama, harga, kategori, atau catatan untuk objek makanan ini.
-            </DrawerDescription>
           </DrawerHeader>
 
-          <form onSubmit={handleSubmit} className="space-y-4 px-4">
-            <div className="flex justify-center">
+          <form onSubmit={handleSubmit} className="space-y-3 px-4 pt-1">
+            {/* Large Sticker Showcase */}
+            <div className="flex justify-center py-2">
               <div
-                className={`flex size-24 items-center justify-center overflow-hidden rounded-2xl border-4 border-white shadow-lg ring-1 ring-border ${CATEGORY_TINT[category]}`}
+                className={`animate-sticker-float-a flex size-44 items-center justify-center overflow-hidden rounded-3xl border-4 border-white p-2 shadow-xl ring-1 ring-border/70 sm:size-48 dark:border-zinc-700 ${CATEGORY_TINT[category]}`}
               >
                 {sticker.cutoutUrl ? (
                   <img
                     src={sticker.cutoutUrl}
                     alt={name || "Stiker"}
-                    className="size-full object-contain drop-shadow-md"
+                    className="size-full object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.2)]"
                   />
                 ) : (
-                  <span className="text-5xl">{CATEGORY_EMOJI[category]}</span>
+                  <span className="text-7xl select-none">
+                    {CATEGORY_EMOJI[category]}
+                  </span>
                 )}
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="stk-name">Nama Makanan</Label>
+            {/* Name Field with Icon */}
+            <div className="relative">
+              <IconToolsKitchen2 className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                id="stk-name"
+                className="h-9 pl-8.5 text-sm"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="cth. Ayam Geprek"
+                placeholder="Nama makanan"
+                aria-label="Nama makanan"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="stk-price">Harga (Rp)</Label>
+            {/* Price | Calories | Category Row with Icons */}
+            <div className="grid grid-cols-12 gap-2">
+              <div className="relative col-span-4">
+                <IconCash className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-emerald-600/80 dark:text-emerald-400" />
                 <Input
-                  id="stk-price"
                   inputMode="numeric"
+                  className="h-9 pr-2 pl-7 text-xs"
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
-                  placeholder="15000"
+                  placeholder="Rp 0"
+                  aria-label="Harga (Rp)"
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="stk-cal">Kalori (kkal)</Label>
+
+              <div className="relative col-span-3">
+                <IconFlame className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-orange-500/85" />
                 <Input
-                  id="stk-cal"
                   inputMode="numeric"
+                  className="h-9 pr-2 pl-7 text-xs"
                   value={calories}
                   onChange={(e) => setCalories(e.target.value)}
-                  placeholder="350"
+                  placeholder="kkal"
+                  aria-label="Kalori"
                 />
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <Label>Kategori</Label>
               <Select
                 value={category}
                 onValueChange={(v) => setCategory(v as FoodCategory)}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="col-span-5 h-9 w-full px-2.5 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -163,40 +168,39 @@ export function StickerDetailDrawer({
               </Select>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="stk-note">Catatan (opsional)</Label>
+            {/* Note Field with Icon */}
+            <div className="relative">
+              <IconNotes className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                id="stk-note"
+                className="h-9 pl-8.5 text-xs"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="cth. Pedas level 3, kurang manis"
+                placeholder="Catatan (opsional)"
+                aria-label="Catatan"
               />
             </div>
 
-            <DrawerFooter className="px-0">
-              <Button type="submit" disabled={!name.trim()}>
-                {isNew ? "Tambah Stiker" : "Simpan Perubahan"}
-              </Button>
+            {/* Minimal Action Row */}
+            <div className="flex items-center gap-2 pt-1">
               {!isNew && (
                 <Button
                   type="button"
                   variant="outline"
-                  className="text-destructive hover:text-destructive"
+                  size="icon"
+                  className="size-10 shrink-0 rounded-xl text-muted-foreground hover:text-destructive"
                   onClick={() => {
                     onDelete(mealId, sticker.id)
                     onOpenChange(false)
                   }}
+                  aria-label="Hapus stiker"
                 >
                   <IconTrash className="size-4" />
-                  Hapus Stiker
                 </Button>
               )}
-              <DrawerClose asChild>
-                <Button type="button" variant="ghost">
-                  Tutup
-                </Button>
-              </DrawerClose>
-            </DrawerFooter>
+              <Button type="submit" className="h-10 flex-1 rounded-xl">
+                Simpan
+              </Button>
+            </div>
           </form>
         </div>
       </DrawerContent>

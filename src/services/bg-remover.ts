@@ -1,3 +1,5 @@
+import type { BoundingBox } from "@/types/food"
+
 export const BG_REMOVER_BASE_URL = "https://itsprzvl-bgremover.hf.space"
 
 export interface BgRemoverOptions {
@@ -20,6 +22,7 @@ export interface BgRemoverOptions {
 export interface CutoutObject {
   cutoutUrl: string
   caption?: string
+  bbox?: BoundingBox
 }
 
 export interface BgRemoverResult {
@@ -252,6 +255,9 @@ export async function removeFoodBackground(
       : []
     const objectCount = typeof output[2] === "number" ? output[2] : files.length
     const status = typeof output[4] === "string" ? output[4] : undefined
+    const rawBboxes = Array.isArray(output[5])
+      ? (output[5] as Array<Partial<BoundingBox>>)
+      : []
 
     const fileUrls = files
       .map((f) => {
@@ -269,10 +275,22 @@ export async function removeFoodBackground(
 
     // Download each cutout into data URL so SQLite can persist locally
     const stickers: CutoutObject[] = await Promise.all(
-      fileUrls.map(async (url, idx) => ({
-        cutoutUrl: await urlToDataUrl(url),
-        caption: gallery[idx]?.caption ?? `Objek ${idx + 1}`,
-      }))
+      fileUrls.map(async (url, idx) => {
+        const b = rawBboxes[idx]
+        const bbox: BoundingBox | undefined =
+          b &&
+          typeof b.x === "number" &&
+          typeof b.y === "number" &&
+          typeof b.width === "number" &&
+          typeof b.height === "number"
+            ? { x: b.x, y: b.y, width: b.width, height: b.height }
+            : undefined
+        return {
+          cutoutUrl: await urlToDataUrl(url),
+          caption: gallery[idx]?.caption ?? `Objek ${idx + 1}`,
+          bbox,
+        }
+      })
     )
 
     return {

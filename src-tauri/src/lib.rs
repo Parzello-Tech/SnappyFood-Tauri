@@ -18,6 +18,12 @@ fn create_meal(state: State<'_, DbState>, payload: NewMealPayload) -> Result<Mea
 }
 
 #[tauri::command]
+fn update_meal(state: State<'_, DbState>, payload: NewMealPayload) -> Result<MealView, String> {
+    let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
+    db::update_meal(&mut conn, &state.photos_dir, payload)
+}
+
+#[tauri::command]
 fn delete_meal(state: State<'_, DbState>, meal_id: String) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| e.to_string())?;
     db::delete_meal(&conn, &meal_id)
@@ -73,6 +79,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_meals,
             create_meal,
+            update_meal,
             delete_meal,
             add_sticker,
             update_sticker,

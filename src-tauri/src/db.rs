@@ -112,6 +112,49 @@ pub fn init_db(app_data_dir: &Path) -> Result<DbState, String> {
     conn.execute_batch(include_str!("../schema.sql"))
         .map_err(|e| format!("Gagal inisialisasi schema SQLite: {e}"))?;
 
+    // Safe migration: upgrade old `meals` table CHECK constraint if it doesn't include 'brunch'
+    let table_sql: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'meals'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or_default();
+    if !table_sql.is_empty() && !table_sql.contains("coffeeshop") {
+        let _ = conn.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             BEGIN;
+             CREATE TABLE meals_new (
+                 id                  TEXT PRIMARY KEY,
+                 date                TEXT NOT NULL,
+                 time                TEXT NOT NULL,
+                 meal_type           TEXT NOT NULL CHECK (
+                                         meal_type IN (
+                                             'sarapan', 'makan_siang', 'makan_malam',
+                                             'camilan', 'dessert', 'minuman',
+                                             'coffeeshop', 'restoran', 'jajan_malam'
+                                         )
+                                     ),
+                 title               TEXT NOT NULL,
+                 location            TEXT,
+                 mood                TEXT CHECK (
+                                         mood IN ('enak_banget', 'bikin_nagih', 'lumayan', 'biasa_aja')
+                                     ),
+                 original_photo_path TEXT,
+                 note                TEXT,
+                 created_at          TEXT NOT NULL,
+                 updated_at          TEXT NOT NULL
+             );
+             INSERT INTO meals_new SELECT * FROM meals;
+             DROP TABLE meals;
+             ALTER TABLE meals_new RENAME TO meals;
+             CREATE INDEX IF NOT EXISTS idx_meals_date ON meals(date);
+             CREATE INDEX IF NOT EXISTS idx_meals_type ON meals(meal_type);
+             COMMIT;
+             PRAGMA foreign_keys = ON;",
+        );
+    }
+
     Ok(DbState {
         conn: Mutex::new(conn),
         photos_dir,
@@ -130,8 +173,13 @@ fn meal_type_to_db(label: &str) -> &'static str {
     match label.to_lowercase().as_str() {
         "sarapan" => "sarapan",
         "makan siang" | "makan_siang" => "makan_siang",
-        "camilan" => "camilan",
         "makan malam" | "makan_malam" => "makan_malam",
+        "camilan" => "camilan",
+        "dessert" => "dessert",
+        "minuman" => "minuman",
+        "coffeeshop" => "coffeeshop",
+        "restoran" => "restoran",
+        "jajan malam" | "jajan_malam" => "jajan_malam",
         _ => "makan_siang",
     }
 }
@@ -140,8 +188,13 @@ fn meal_type_to_label(db_val: &str) -> &'static str {
     match db_val {
         "sarapan" => "Sarapan",
         "makan_siang" => "Makan Siang",
-        "camilan" => "Camilan",
         "makan_malam" => "Makan Malam",
+        "camilan" => "Camilan",
+        "dessert" => "Dessert",
+        "minuman" => "Minuman",
+        "coffeeshop" => "Coffeeshop",
+        "restoran" => "Restoran",
+        "jajan_malam" => "Jajan Malam",
         _ => "Makan Siang",
     }
 }
@@ -634,4 +687,157 @@ pub fn update_app_settings(conn: &Connection, settings: AppSettings) -> Result<(
     )
     .map_err(|e| format!("Gagal menyimpan settings: {e}"))?;
     Ok(())
+}
+
+pub fn update_meal(
+    conn: &mut Connection,
+    photos_dir: &Path,
+    payload: NewMealPayload,
+) -> Result<MealView, String> {
+    let ts = now_iso_stub();
+
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Gagal memulai transaksi update: {e}"))?;
+
+    tx.execute(
+        "UPDATE meals
+         SET date = ?1, time = ?2, meal_type = ?3, title = ?4,
+             location = ?5, mood = ?6, note = ?7, updated_at = ?8
+         WHERE id = ?9",
+        params![
+            payload.date,
+            payload.time,
+            meal_type_to_db(&payload.meal_type),
+            payload.title,
+            payload.location,
+            payload.mood.as_deref().and_then(mood_to_db),
+            payload.note,
+            ts,
+            payload.id,
+        ],
+    )
+    .map_err(|e| format!("Gagal memperbarui meal: {e}"))?;
+
+    // Collect existing sticker IDs & image paths so we can keep/delete cleanly
+    let mut existing_paths: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    {
+        let mut stmt = tx
+            .prepare("SELECT id, sticker_image_path FROM food_stickers WHERE meal_id = ?1")
+            .map_err(|e| format!("Gagal query stiker lama: {e}"))?;
+        let rows = stmt
+            .query_map(params![payload.id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|e| format!("Gagal baca stiker lama: {e}"))?;
+        for r in rows.flatten() {
+            existing_paths.insert(r.0, r.1);
+        }
+    }
+
+    let kept_ids: std::collections::HashSet<String> =
+        payload.stickers.iter().map(|s| s.id.clone()).collect();
+
+    // Remove deleted stickers
+    let mut removed_files = Vec::new();
+    for (old_id, old_path) in &existing_paths {
+        if !kept_ids.contains(old_id) {
+            tx.execute("DELETE FROM food_stickers WHERE id = ?1", params![old_id])
+                .map_err(|e| format!("Gagal menghapus stiker: {e}"))?;
+            if let Some(p) = old_path {
+                removed_files.push(p.clone());
+            }
+        }
+    }
+
+    // Upsert remaining / new stickers
+    for s in &payload.stickers {
+        let (bx, by, bw, bh) = match &s.bbox {
+            Some(b) => (Some(b.x), Some(b.y), Some(b.width), Some(b.height)),
+            None => (None, None, None, None),
+        };
+
+        if existing_paths.contains_key(&s.id) {
+            // If user re-cropped (provided a new data URL), overwrite sticker image file
+            let new_path = if let Some(url) = s.cutout_url.as_deref() {
+                if url.starts_with("data:") {
+                    save_data_url_to_file(photos_dir, &format!("stk_{}", s.id), url)
+                } else {
+                    existing_paths.get(&s.id).cloned().flatten()
+                }
+            } else {
+                existing_paths.get(&s.id).cloned().flatten()
+            };
+
+            tx.execute(
+                "UPDATE food_stickers
+                 SET name = ?1, price = ?2, calories = ?3, category = ?4,
+                     sticker_image_path = ?5, bbox_x = ?6, bbox_y = ?7,
+                     bbox_width = ?8, bbox_height = ?9, emoji = ?10, note = ?11, updated_at = ?12
+                 WHERE id = ?13 AND meal_id = ?14",
+                params![
+                    s.name,
+                    s.price,
+                    s.calories,
+                    category_to_db(&s.category),
+                    new_path,
+                    bx,
+                    by,
+                    bw,
+                    bh,
+                    s.emoji,
+                    s.note,
+                    ts,
+                    s.id,
+                    payload.id,
+                ],
+            )
+            .map_err(|e| format!("Gagal update stiker: {e}"))?;
+        } else {
+            let stk_path = s
+                .cutout_url
+                .as_deref()
+                .and_then(|url| save_data_url_to_file(photos_dir, &format!("stk_{}", s.id), url));
+
+            tx.execute(
+                "INSERT INTO food_stickers (
+                    id, meal_id, name, price, calories, category, sticker_image_path,
+                    bbox_x, bbox_y, bbox_width, bbox_height,
+                    emoji, is_favorite, note, created_at, updated_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, ?14, ?15)",
+                params![
+                    s.id,
+                    payload.id,
+                    s.name,
+                    s.price,
+                    s.calories,
+                    category_to_db(&s.category),
+                    stk_path,
+                    bx,
+                    by,
+                    bw,
+                    bh,
+                    s.emoji,
+                    s.note,
+                    ts,
+                    ts,
+                ],
+            )
+            .map_err(|e| format!("Gagal insert stiker baru: {e}"))?;
+        }
+    }
+
+    tx.commit()
+        .map_err(|e| format!("Gagal commit update meal: {e}"))?;
+
+    for p in removed_files {
+        let _ = fs::remove_file(p);
+    }
+
+    // Re-read the updated meal cleanly from DB
+    let all = get_all_meals(conn)?;
+    all.into_iter()
+        .find(|m| m.id == payload.id)
+        .ok_or_else(|| "Meal tidak ditemukan setelah update".to_string())
 }

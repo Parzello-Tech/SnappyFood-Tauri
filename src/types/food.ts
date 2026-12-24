@@ -1,4 +1,13 @@
-export type MealType = "Sarapan" | "Makan Siang" | "Camilan" | "Makan Malam"
+export type MealType =
+  | "Sarapan"
+  | "Makan Siang"
+  | "Makan Malam"
+  | "Camilan"
+  | "Dessert"
+  | "Minuman"
+  | "Coffeeshop"
+  | "Restoran"
+  | "Jajan Malam"
 
 export type FoodCategory =
   | "Makanan Utama"

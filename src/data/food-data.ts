@@ -1,10 +1,18 @@
 import type { DailyChartPoint, FoodCategory, MealLog, MealType } from "@/types/food"
 
 export const MEAL_TYPES: MealType[] = [
+  // Waktu makan utama
   "Sarapan",
   "Makan Siang",
-  "Camilan",
   "Makan Malam",
+  // Ringan & minuman
+  "Camilan",
+  "Dessert",
+  "Minuman",
+  // Tempat & suasana
+  "Coffeeshop",
+  "Restoran",
+  "Jajan Malam",
 ]
 
 export const FOOD_CATEGORIES: FoodCategory[] = [

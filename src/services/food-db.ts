@@ -94,6 +94,41 @@ export const foodDb = {
     return withMealDefaults(created)
   },
 
+  async updateMeal(meal: MealLog): Promise<MealLog> {
+    if (!isTauriRuntime()) {
+      const current = loadLocalFallback()
+      saveLocalFallback(
+        current.map((m) => (m.id === meal.id ? meal : m))
+      )
+      return meal
+    }
+    const updated = await invoke<MealLog>("update_meal", {
+      payload: {
+        id: meal.id,
+        date: meal.date,
+        time: meal.time,
+        mealType: meal.mealType,
+        title: meal.title,
+        location: meal.location ?? null,
+        mood: meal.mood ?? null,
+        note: meal.note ?? null,
+        photoOriginalUrl: meal.photoOriginalUrl ?? null,
+        stickers: meal.stickers.map((s) => ({
+          id: s.id,
+          name: s.name,
+          price: s.price,
+          calories: s.calories ?? null,
+          category: s.category,
+          emoji: s.emoji,
+          note: s.note ?? null,
+          cutoutUrl: s.cutoutUrl ?? null,
+          bbox: s.bbox ?? null,
+        })),
+      },
+    })
+    return withMealDefaults(updated)
+  },
+
   async deleteMeal(mealId: string): Promise<void> {
     if (!isTauriRuntime()) {
       const current = loadLocalFallback()

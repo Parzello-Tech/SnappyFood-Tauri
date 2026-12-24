@@ -6,9 +6,10 @@ import { MobileBottomBar } from "@/components/mobile-bottom-bar"
 import { SiteHeader } from "@/components/site-header"
 import { CaptureFab } from "@/components/snappy/capture-fab"
 import { CaptureFlowOverlay } from "@/components/snappy/capture-flow-overlay"
-import { FoodSpendingChart } from "@/components/snappy/food-spending-chart"
 import { FoodStatsCards } from "@/components/snappy/food-stats-cards"
+import { MealDetailOverlay } from "@/components/snappy/meal-detail-overlay"
 import { MealStickerFeed } from "@/components/snappy/meal-sticker-feed"
+import { MealStories } from "@/components/snappy/meal-stories"
 import { StickerDetailDrawer } from "@/components/snappy/sticker-detail-drawer"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/sonner"
@@ -17,7 +18,6 @@ import {
   CATEGORY_EMOJI,
   CATEGORY_TINT,
   getTodayIso,
-  WEEKLY_HISTORY_DATA,
 } from "@/data/food-data"
 import { foodDb } from "@/services/food-db"
 import type { AppSettings, FoodSticker, MealLog } from "@/types/food"
@@ -35,6 +35,13 @@ function App() {
 
   // Quick capture overlay state
   const [captureOpen, setCaptureOpen] = React.useState(false)
+
+  // Meal detail overlay state
+  const [selectedMealId, setSelectedMealId] = React.useState<string | null>(null)
+  const selectedMeal = React.useMemo(
+    () => meals.find((m) => m.id === selectedMealId) ?? null,
+    [meals, selectedMealId]
+  )
 
   // Sticker edit/add drawer state
   const [stickerDrawerOpen, setStickerDrawerOpen] = React.useState(false)
@@ -103,30 +110,6 @@ function App() {
     return uniqueDates.size
   }, [meals])
 
-  const chartData = React.useMemo(() => {
-    const byDate = new Map<string, { spend: number; stickers: number; calories: number }>()
-    for (const meal of meals) {
-      const prev = byDate.get(meal.date) ?? { spend: 0, stickers: 0, calories: 0 }
-      prev.spend += meal.stickers.reduce((s, stk) => s + stk.price, 0)
-      prev.stickers += meal.stickers.length
-      prev.calories += meal.stickers.reduce((s, stk) => s + (stk.calories ?? 0), 0)
-      byDate.set(meal.date, prev)
-    }
-
-    return WEEKLY_HISTORY_DATA.map((pt, idx) => {
-      if (idx === WEEKLY_HISTORY_DATA.length - 1) {
-        return {
-          ...pt,
-          spend: todaySpend,
-          stickers: todayStickers,
-          calories: todayCalories,
-        }
-      }
-      const real = byDate.get(pt.date)
-      return real ? { ...pt, ...real } : pt
-    })
-  }, [meals, todaySpend, todayStickers, todayCalories])
-
   async function handleSaveNewMeal(newMeal: MealLog) {
     try {
       const saved = await foodDb.createMeal(newMeal)
@@ -134,6 +117,18 @@ function App() {
       toast.success(`${saved.stickers.length} stiker tersimpan`)
     } catch (err) {
       toast.error(`Gagal menyimpan: ${String(err)}`)
+    }
+  }
+
+  async function handleUpdateMeal(updatedMeal: MealLog) {
+    try {
+      const saved = await foodDb.updateMeal(updatedMeal)
+      setMeals((prev) =>
+        prev.map((m) => (m.id === saved.id ? saved : m))
+      )
+      toast.success("Perubahan tersimpan")
+    } catch (err) {
+      toast.error(`Gagal memperbarui: ${String(err)}`)
     }
   }
 
@@ -237,7 +232,13 @@ function App() {
 
           <div className="flex flex-1 flex-col">
             <div className="@container/main flex flex-1 flex-col">
-              <div className="flex flex-col gap-5 px-3 py-4 pb-[calc(9.5rem+env(safe-area-inset-bottom))] sm:gap-6 sm:px-4 md:px-6 md:py-6 md:pb-24">
+              <div className="flex flex-col gap-4 px-3 py-3 pb-[calc(9.5rem+env(safe-area-inset-bottom))] sm:gap-5 sm:px-4 md:px-6 md:py-5 md:pb-24">
+                <MealStories
+                  meals={meals}
+                  onAddNew={() => setCaptureOpen(true)}
+                  onSelectMeal={(meal) => setSelectedMealId(meal.id)}
+                />
+
                 <FoodStatsCards
                   todaySpend={todaySpend}
                   dailyBudget={settings.dailyBudget}
@@ -254,14 +255,13 @@ function App() {
                 ) : (
                   <MealStickerFeed
                     meals={meals}
+                    onSelectMeal={(meal) => setSelectedMealId(meal.id)}
                     onSelectSticker={handleOpenEditSticker}
                     onAddStickerToMeal={handleOpenAddSticker}
                     onDeleteMeal={handleDeleteMeal}
                     onOpenCapture={() => setCaptureOpen(true)}
                   />
                 )}
-
-                <FoodSpendingChart data={chartData} />
               </div>
             </div>
           </div>
@@ -275,6 +275,16 @@ function App() {
         open={captureOpen}
         onOpenChange={setCaptureOpen}
         onSaveMeal={handleSaveNewMeal}
+      />
+
+      <MealDetailOverlay
+        meal={selectedMeal}
+        open={Boolean(selectedMeal)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedMealId(null)
+        }}
+        onSave={handleUpdateMeal}
+        onDelete={handleDeleteMeal}
       />
 
       <StickerDetailDrawer
