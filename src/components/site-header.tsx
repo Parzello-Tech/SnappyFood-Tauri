@@ -8,7 +8,7 @@ interface SiteHeaderProps {
 
 export function SiteHeader({ title = "Hari Ini" }: SiteHeaderProps) {
   return (
-    <header className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-30 mx-3 mt-3 shrink-0 md:top-0 md:mx-0 md:mt-0">
+    <header className="sticky top-0 z-30 shrink-0 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 md:px-0 md:pt-0 md:pb-0">
       <GlassCard
         surface="hybrid"
         live
