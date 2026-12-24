@@ -11,13 +11,14 @@ import {
   IconPlus,
   IconToolsKitchen2,
   IconTrash,
-  IconX,
 } from "@tabler/icons-react"
 import { toast } from "sonner"
 
 import { ManualCropPicker } from "@/components/snappy/manual-crop-picker"
 import { MealTypePills } from "@/components/snappy/meal-type-pills"
 import { PhotoZoomViewer } from "@/components/snappy/photo-zoom-viewer"
+import { RagdollStickerTray } from "@/components/snappy/ragdoll-sticker-tray"
+import { StickerQuickEditModal } from "@/components/snappy/sticker-quick-edit-modal"
 import { useBackHistory } from "@/hooks/use-back-history"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -78,14 +79,8 @@ export function MealDetailOverlay({
   const [mealType, setMealType] = React.useState<MealType>("Makan Siang")
   const [stickers, setStickers] = React.useState<DraftSticker[]>([])
   const [saving, setSaving] = React.useState(false)
-  const [wigglingId, setWigglingId] = React.useState<string | null>(null)
-  const [previewItem, setPreviewItem] = React.useState<{
-    src: string
-    label: string
-    isOriginal?: boolean
-  } | null>(null)
-  const [previewBg, setPreviewBg] = React.useState<"checker" | "light" | "dark">(
-    "checker"
+  const [editingStickerId, setEditingStickerId] = React.useState<string | null>(
+    null
   )
   const [zoomPhotoOpen, setZoomPhotoOpen] = React.useState(false)
   const [cropPickerOpen, setCropPickerOpen] = React.useState(false)
@@ -94,8 +89,8 @@ export function MealDetailOverlay({
   // Register every layer in LIFO order on the Android back stack
   useBackHistory(open && Boolean(meal), () => onOpenChange(false), "meal-detail")
   useBackHistory(
-    open && Boolean(previewItem),
-    () => setPreviewItem(null),
+    open && Boolean(editingStickerId),
+    () => setEditingStickerId(null),
     "detail-sticker-preview"
   )
   useBackHistory(
@@ -131,7 +126,7 @@ export function MealDetailOverlay({
           bbox: s.bbox,
         }))
       )
-      setPreviewItem(null)
+      setEditingStickerId(null)
       setZoomPhotoOpen(false)
       setCropPickerOpen(false)
       setRecropTargetId(null)
@@ -140,22 +135,6 @@ export function MealDetailOverlay({
   }, [open, meal])
 
   if (!open || !meal) return null
-
-  const floatClasses = [
-    "animate-sticker-float-a",
-    "animate-sticker-float-b",
-    "animate-sticker-float-c",
-  ]
-
-  function triggerWiggle(id: string) {
-    setWigglingId(null)
-    window.requestAnimationFrame(() => {
-      setWigglingId(id)
-      window.setTimeout(() => {
-        setWigglingId((cur) => (cur === id ? null : cur))
-      }, 480)
-    })
-  }
 
   function handleAddSticker() {
     if (meal?.photoOriginalUrl) {
@@ -339,61 +318,19 @@ export function MealDetailOverlay({
               </span>
             </button>
 
-            {/* Card Footer: Floating Ragdoll Stickers */}
-            <div className="relative border-t bg-gradient-to-b from-muted/30 to-background px-3 py-3.5">
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                {stickers.map((stk, idx) => {
-                  const src = stk.cutoutUrl ?? meal.photoOriginalUrl
-                  const floatClass = floatClasses[idx % floatClasses.length]
-                  const isWiggling = wigglingId === stk.id
-                  const label = stk.name.trim() || `Stiker #${idx + 1}`
-
-                  return (
-                    <div
-                      key={stk.id}
-                      className="flex flex-col items-center gap-1"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerWiggle(stk.id)
-                          if (src) {
-                            setPreviewItem({ src, label })
-                          }
-                        }}
-                        aria-label={`Preview ${label}`}
-                        className={cn(
-                          "group relative flex cursor-zoom-in items-center justify-center rounded-xl p-1 transition-transform active:scale-90",
-                          stickers.length <= 2
-                            ? "size-18 sm:size-20"
-                            : "size-16 sm:size-18",
-                          isWiggling ? "animate-sticker-wiggle" : floatClass
-                        )}
-                        style={{ animationDelay: `${idx * 240}ms` }}
-                      >
-                        <span className="pointer-events-none absolute -top-0.5 -left-0.5 z-10 flex size-4.5 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-white shadow-sm ring-1 ring-white dark:bg-white dark:text-zinc-950 dark:ring-zinc-900">
-                          {idx + 1}
-                        </span>
-                        {src ? (
-                          <img
-                            src={src}
-                            alt={label}
-                            className="size-full object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.2)] transition-transform group-hover:scale-105"
-                          />
-                        ) : (
-                          <span className="text-3xl">
-                            {CATEGORY_EMOJI[stk.category]}
-                          </span>
-                        )}
-                      </button>
-                      <span className="max-w-20 truncate text-[10px] font-medium text-muted-foreground">
-                        {label}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
+            {/* Card Footer: Interactive Ragdoll / Gravity Sticker Playground */}
+            <RagdollStickerTray
+              items={stickers.map((stk, idx) => ({
+                id: stk.id,
+                index: idx + 1,
+                label: stk.name.trim() || `Stiker #${idx + 1}`,
+                src: stk.cutoutUrl ?? meal.photoOriginalUrl,
+                fallbackEmoji: CATEGORY_EMOJI[stk.category],
+              }))}
+              onTapSticker={(item) => {
+                setEditingStickerId(item.id)
+              }}
+            />
           </div>
 
           {/* Meal Type Pills (monochrome icons, horizontal scroll) */}
@@ -478,16 +415,8 @@ export function MealDetailOverlay({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      const src = item.cutoutUrl ?? meal.photoOriginalUrl
-                      if (src) {
-                        setPreviewItem({
-                          src,
-                          label: item.name.trim() || `Objek #${idx + 1}`,
-                        })
-                      }
-                    }}
-                    aria-label={`Preview objek ${idx + 1}`}
+                    onClick={() => setEditingStickerId(item.id)}
+                    aria-label={`Edit objek ${idx + 1}`}
                     className="relative flex size-10 shrink-0 cursor-zoom-in items-center justify-center overflow-visible rounded-lg border border-white bg-muted/60 p-0.5 shadow-xs ring-1 ring-border transition-transform hover:scale-105 active:scale-95 dark:border-zinc-700"
                   >
                     <span className="pointer-events-none absolute -top-1.5 -left-1.5 z-10 flex size-4.5 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-white shadow-sm ring-1 ring-white dark:bg-white dark:text-zinc-950 dark:ring-zinc-900">
@@ -631,84 +560,22 @@ export function MealDetailOverlay({
         </footer>
       </div>
 
-      {/* Fullscreen Cutout / Original Preview Modal */}
-      {previewItem && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Preview ${previewItem.label}`}
-          onClick={() => setPreviewItem(null)}
-          className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/80 p-5 backdrop-blur-md"
-        >
-          <button
-            type="button"
-            onClick={() => setPreviewItem(null)}
-            aria-label="Tutup preview"
-            className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 flex size-10 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md transition-transform active:scale-95"
-          >
-            <IconX className="size-5" />
-          </button>
-
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="animate-sticker-pop flex w-full max-w-sm flex-col items-center gap-4"
-          >
-            <div
-              className={cn(
-                "flex aspect-square w-full items-center justify-center overflow-hidden rounded-3xl border-4 border-white/90 p-4 shadow-2xl",
-                previewItem.isOriginal
-                  ? "bg-black p-0"
-                  : previewBg === "checker"
-                    ? "bg-[repeating-conic-gradient(#e4e4e7_0%_25%,#ffffff_0%_50%)] bg-[length:20px_20px]"
-                    : previewBg === "light"
-                      ? "bg-white"
-                      : "bg-zinc-900"
-              )}
-            >
-              <img
-                src={previewItem.src}
-                alt={previewItem.label}
-                className={cn(
-                  "size-full",
-                  previewItem.isOriginal
-                    ? "object-contain"
-                    : "object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.3)]"
-                )}
-              />
-            </div>
-
-            <p className="text-base font-semibold text-white">
-              {previewItem.label}
-            </p>
-
-            {!previewItem.isOriginal && (
-              <div className="flex items-center gap-1.5 rounded-full bg-white/15 p-1 backdrop-blur-md">
-                {(
-                  [
-                    { id: "checker", label: "Transparan" },
-                    { id: "light", label: "Terang" },
-                    { id: "dark", label: "Gelap" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setPreviewBg(opt.id)}
-                    className={cn(
-                      "rounded-full px-3 py-1 text-xs font-medium transition-colors",
-                      previewBg === opt.id
-                        ? "bg-white text-black"
-                        : "text-white/80 hover:text-white"
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Sticker Quick Edit Modal */}
+      <StickerQuickEditModal
+        open={Boolean(editingStickerId)}
+        index={Math.max(
+          0,
+          stickers.findIndex((s) => s.id === editingStickerId)
+        )}
+        sticker={stickers.find((s) => s.id === editingStickerId) ?? null}
+        fallbackSrc={meal.photoOriginalUrl}
+        onChange={(patch) => {
+          if (editingStickerId) {
+            handleUpdateSticker(editingStickerId, patch)
+          }
+        }}
+        onClose={() => setEditingStickerId(null)}
+      />
 
       {/* Fullscreen Original Photo Zoom Viewer */}
       <PhotoZoomViewer
@@ -728,15 +595,8 @@ export function MealDetailOverlay({
           )
           .filter((x): x is NonNullable<typeof x> => Boolean(x))}
         onHighlightClick={(id) => {
-          const idx = stickers.findIndex((s) => s.id === id)
-          const target = stickers[idx]
-          if (target?.cutoutUrl) {
-            setZoomPhotoOpen(false)
-            setPreviewItem({
-              src: target.cutoutUrl,
-              label: target.name.trim() || `Objek #${idx + 1}`,
-            })
-          }
+          setZoomPhotoOpen(false)
+          setEditingStickerId(id)
         }}
         onClose={() => setZoomPhotoOpen(false)}
       />

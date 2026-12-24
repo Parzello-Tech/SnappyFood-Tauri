@@ -21,6 +21,8 @@ import { toast } from "sonner"
 import { ManualCropPicker } from "@/components/snappy/manual-crop-picker"
 import { MealTypePills } from "@/components/snappy/meal-type-pills"
 import { PhotoZoomViewer } from "@/components/snappy/photo-zoom-viewer"
+import { RagdollStickerTray } from "@/components/snappy/ragdoll-sticker-tray"
+import { StickerQuickEditModal } from "@/components/snappy/sticker-quick-edit-modal"
 import { useBackHistory } from "@/hooks/use-back-history"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -90,15 +92,8 @@ export function CaptureFlowOverlay({
   const [flashing, setFlashing] = React.useState(false)
   const [originalUrl, setOriginalUrl] = React.useState<string | null>(null)
   const [usedFallback, setUsedFallback] = React.useState(false)
-  const [wigglingId, setWigglingId] = React.useState<string | null>(null)
-  const [previewItem, setPreviewItem] = React.useState<{
-    src: string
-    label: string
-    caption?: string
-    isOriginal?: boolean
-  } | null>(null)
-  const [previewBg, setPreviewBg] = React.useState<"checker" | "light" | "dark">(
-    "checker"
+  const [editingStickerId, setEditingStickerId] = React.useState<string | null>(
+    null
   )
   const [zoomPhotoOpen, setZoomPhotoOpen] = React.useState(false)
   const [cropPickerOpen, setCropPickerOpen] = React.useState(false)
@@ -107,8 +102,8 @@ export function CaptureFlowOverlay({
   // Register every layer in LIFO order on the Android back stack
   useBackHistory(open, () => onOpenChange(false), "capture-overlay")
   useBackHistory(
-    open && Boolean(previewItem),
-    () => setPreviewItem(null),
+    open && Boolean(editingStickerId),
+    () => setEditingStickerId(null),
     "capture-sticker-preview"
   )
   useBackHistory(
@@ -277,7 +272,7 @@ export function CaptureFlowOverlay({
       setStep("capture")
       setOriginalUrl(null)
       setUsedFallback(false)
-      setPreviewItem(null)
+      setEditingStickerId(null)
       setZoomPhotoOpen(false)
       setCropPickerOpen(false)
       setRecropTargetId(null)
@@ -505,21 +500,6 @@ export function CaptureFlowOverlay({
     if (!s.cutoutUrl) return idx === 0
     return arr.findIndex((other) => other.cutoutUrl === s.cutoutUrl) === idx
   })
-  const floatClasses = [
-    "animate-sticker-float-a",
-    "animate-sticker-float-b",
-    "animate-sticker-float-c",
-  ]
-
-  function triggerWiggle(id: string) {
-    setWigglingId(null)
-    window.requestAnimationFrame(() => {
-      setWigglingId(id)
-      window.setTimeout(() => {
-        setWigglingId((cur) => (cur === id ? null : cur))
-      }, 480)
-    })
-  }
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black">
@@ -752,84 +732,19 @@ export function CaptureFlowOverlay({
                 </span>
               </button>
 
-              {/* Card Footer: Floating Ragdoll Stickers */}
-              <div className="relative border-t bg-gradient-to-b from-muted/30 to-background px-3 py-3.5">
-                {/* Sparkle Burst Particles */}
-                <span
-                  aria-hidden="true"
-                  className="animate-sparkle-burst pointer-events-none absolute top-1/2 left-1/2 size-2 rounded-full bg-amber-400"
-                  style={{ "--tx": "-68px", "--ty": "-28px" } as React.CSSProperties}
-                />
-                <span
-                  aria-hidden="true"
-                  className="animate-sparkle-burst pointer-events-none absolute top-1/2 left-1/2 size-1.5 rounded-full bg-orange-400"
-                  style={{ "--tx": "70px", "--ty": "-24px" } as React.CSSProperties}
-                />
-                <span
-                  aria-hidden="true"
-                  className="animate-sparkle-burst pointer-events-none absolute top-1/2 left-1/2 size-1.5 rounded-full bg-emerald-400"
-                  style={{ "--tx": "62px", "--ty": "28px" } as React.CSSProperties}
-                />
-                <span
-                  aria-hidden="true"
-                  className="animate-sparkle-burst pointer-events-none absolute top-1/2 left-1/2 size-2 rounded-full bg-yellow-300"
-                  style={{ "--tx": "-60px", "--ty": "26px" } as React.CSSProperties}
-                />
-
-                <div className="flex flex-wrap items-center justify-center gap-3">
-                  {uniqueStickers.map((stk, idx) => {
-                    const src = stk.cutoutUrl ?? originalUrl
-                    const floatClass = floatClasses[idx % floatClasses.length]
-                    const isWiggling = wigglingId === stk.id
-                    const label = stk.name.trim() || `Stiker #${idx + 1}`
-
-                    return (
-                      <div
-                        key={stk.id}
-                        className="animate-sticker-pop flex flex-col items-center gap-1"
-                        style={{ animationDelay: `${idx * 100}ms` }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerWiggle(stk.id)
-                            if (src) {
-                              setPreviewItem({
-                                src,
-                                label,
-                                caption: stk.caption,
-                              })
-                            }
-                          }}
-                          aria-label={`Preview ${label}`}
-                          className={cn(
-                            "group relative flex cursor-zoom-in items-center justify-center rounded-xl p-1 transition-transform active:scale-90",
-                            uniqueStickers.length <= 2
-                              ? "size-18 sm:size-20"
-                              : "size-16 sm:size-18",
-                            isWiggling ? "animate-sticker-wiggle" : floatClass
-                          )}
-                          style={{ animationDelay: `${idx * 240}ms` }}
-                        >
-                          <span className="pointer-events-none absolute -top-0.5 -left-0.5 z-10 flex size-4.5 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-white shadow-sm ring-1 ring-white dark:bg-white dark:text-zinc-950 dark:ring-zinc-900">
-                            {idx + 1}
-                          </span>
-                          {src ? (
-                            <img
-                              src={src}
-                              alt={label}
-                              className="size-full object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.2)] transition-transform group-hover:scale-105"
-                            />
-                          ) : null}
-                        </button>
-                        <span className="max-w-20 truncate text-[10px] font-medium text-muted-foreground">
-                          {label}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
+              {/* Card Footer: Interactive Ragdoll / Gravity Sticker Playground */}
+              <RagdollStickerTray
+                items={uniqueStickers.map((stk, idx) => ({
+                  id: stk.id,
+                  index: idx + 1,
+                  label: stk.name.trim() || `Stiker #${idx + 1}`,
+                  src: stk.cutoutUrl ?? originalUrl ?? undefined,
+                  fallbackEmoji: CATEGORY_EMOJI[stk.category],
+                }))}
+                onTapSticker={(item) => {
+                  setEditingStickerId(item.id)
+                }}
+              />
             </div>
 
             <div className="animate-slide-up-soft space-y-5">
@@ -901,14 +816,8 @@ export function CaptureFlowOverlay({
                       {item.cutoutUrl && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setPreviewItem({
-                              src: item.cutoutUrl!,
-                              label: item.name.trim() || `Objek #${idx + 1}`,
-                              caption: item.caption,
-                            })
-                          }
-                          aria-label={`Preview objek ${idx + 1}`}
+                          onClick={() => setEditingStickerId(item.id)}
+                          aria-label={`Edit objek ${idx + 1}`}
                           className="relative flex size-10 shrink-0 cursor-zoom-in items-center justify-center overflow-visible rounded-lg border border-white bg-muted/60 p-0.5 shadow-xs ring-1 ring-border transition-transform hover:scale-105 active:scale-95 dark:border-zinc-700"
                         >
                           <span className="pointer-events-none absolute -top-1.5 -left-1.5 z-10 flex size-4.5 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-white shadow-sm ring-1 ring-white dark:bg-white dark:text-zinc-950 dark:ring-zinc-900">
@@ -1041,89 +950,25 @@ export function CaptureFlowOverlay({
             </div>
           </footer>
 
-          {/* Fullscreen Cutout / Original Preview Modal */}
-          {previewItem && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Preview ${previewItem.label}`}
-              onClick={() => setPreviewItem(null)}
-              className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/80 p-5 backdrop-blur-md"
-            >
-              <button
-                type="button"
-                onClick={() => setPreviewItem(null)}
-                aria-label="Tutup preview"
-                className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 flex size-10 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md transition-transform active:scale-95"
-              >
-                <IconX className="size-5" />
-              </button>
+          {/* Sticker Quick Edit Modal */}
+          <StickerQuickEditModal
+            open={Boolean(editingStickerId)}
+            index={Math.max(
+              0,
+              stickers.findIndex((s) => s.id === editingStickerId)
+            )}
+            sticker={
+              stickers.find((s) => s.id === editingStickerId) ?? null
+            }
+            fallbackSrc={originalUrl}
+            onChange={(patch) => {
+              if (editingStickerId) {
+                handleUpdateSticker(editingStickerId, patch)
+              }
+            }}
+            onClose={() => setEditingStickerId(null)}
+          />
 
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="animate-sticker-pop flex w-full max-w-sm flex-col items-center gap-4"
-              >
-                <div
-                  className={cn(
-                    "flex aspect-square w-full items-center justify-center overflow-hidden rounded-3xl border-4 border-white/90 p-4 shadow-2xl",
-                    previewItem.isOriginal
-                      ? "bg-black p-0"
-                      : previewBg === "checker"
-                        ? "bg-[repeating-conic-gradient(#e4e4e7_0%_25%,#ffffff_0%_50%)] bg-[length:20px_20px]"
-                        : previewBg === "light"
-                          ? "bg-white"
-                          : "bg-zinc-900"
-                  )}
-                >
-                  <img
-                    src={previewItem.src}
-                    alt={previewItem.label}
-                    className={cn(
-                      "size-full",
-                      previewItem.isOriginal
-                        ? "object-contain"
-                        : "object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.3)]"
-                    )}
-                  />
-                </div>
-
-                <div className="space-y-1 text-center text-white">
-                  <p className="text-base font-semibold">{previewItem.label}</p>
-                  {previewItem.caption && (
-                    <p className="text-xs text-white/70">
-                      {previewItem.caption}
-                    </p>
-                  )}
-                </div>
-
-                {!previewItem.isOriginal && (
-                  <div className="flex items-center gap-1.5 rounded-full bg-white/15 p-1 backdrop-blur-md">
-                    {(
-                      [
-                        { id: "checker", label: "Transparan" },
-                        { id: "light", label: "Terang" },
-                        { id: "dark", label: "Gelap" },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setPreviewBg(opt.id)}
-                        className={cn(
-                          "rounded-full px-3 py-1 text-xs font-medium transition-colors",
-                          previewBg === opt.id
-                            ? "bg-white text-black"
-                            : "text-white/80 hover:text-white"
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
           {/* Fullscreen Original Photo Zoom Viewer */}
           <PhotoZoomViewer
             open={zoomPhotoOpen}
@@ -1142,16 +987,8 @@ export function CaptureFlowOverlay({
               )
               .filter((x): x is NonNullable<typeof x> => Boolean(x))}
             onHighlightClick={(id) => {
-              const idx = stickers.findIndex((s) => s.id === id)
-              const target = stickers[idx]
-              if (target?.cutoutUrl) {
-                setZoomPhotoOpen(false)
-                setPreviewItem({
-                  src: target.cutoutUrl,
-                  label: target.name.trim() || `Objek #${idx + 1}`,
-                  caption: target.caption,
-                })
-              }
+              setZoomPhotoOpen(false)
+              setEditingStickerId(id)
             }}
             onClose={() => setZoomPhotoOpen(false)}
           />
