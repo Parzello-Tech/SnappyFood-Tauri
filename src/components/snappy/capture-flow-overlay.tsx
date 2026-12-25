@@ -323,11 +323,16 @@ export function CaptureFlowOverlay({
     setStep("processing")
 
     const result = await removeFoodBackground(dataUrl, {
-      modelLabel: "Cepat (512px — Rekomendasi CPU)",
+      modelLabel: "Detail Tinggi (1024px)",
       bgLabel: "Transparan",
       outputFormatLabel: "WebP (Ukuran Kecil)",
+      webpQuality: 100,
       autoCrop: true,
       splitObjects: true,
+      minObjectArea: 1.0,
+      splitModeLabel: "Deteksi Makanan AI (Rekomendasi)",
+      detectPrompt: "food.",
+      detectThreshold: 0.45,
     })
 
     if (cancelRef.current) return

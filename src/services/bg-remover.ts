@@ -4,8 +4,8 @@ export const BG_REMOVER_BASE_URL = "https://itsprzvl-bgremover.hf.space"
 
 export interface BgRemoverOptions {
   modelLabel?:
-    | "Cepat (512px — Rekomendasi CPU)"
     | "Detail Tinggi (1024px)"
+    | "Cepat (512px — Rekomendasi CPU)"
   bgLabel?: "Transparan" | "Putih Bersih (Marketplace)" | "Warna Kustom"
   customColor?: string
   outputFormatLabel?: "WebP (Ukuran Kecil)" | "PNG (Lossless)"
@@ -17,6 +17,11 @@ export interface BgRemoverOptions {
   cropPadding?: number
   splitObjects?: boolean
   minObjectArea?: number
+  splitModeLabel?:
+    | "Deteksi Makanan AI (Rekomendasi)"
+    | "Mask Terpisah (Cepat)"
+  detectPrompt?: string
+  detectThreshold?: number
 }
 
 export interface CutoutObject {
@@ -142,18 +147,21 @@ export async function removeFoodBackground(
   options: BgRemoverOptions = {}
 ): Promise<BgRemoverResult> {
   const {
-    modelLabel = "Cepat (512px — Rekomendasi CPU)",
+    modelLabel = "Detail Tinggi (1024px)",
     bgLabel = "Transparan",
     customColor = "#FFF7ED",
     outputFormatLabel = "WebP (Ukuran Kecil)",
-    webpQuality = 85,
+    webpQuality = 100,
     threshold = 0.5,
     featherPx = 1,
     decontaminate = true,
     autoCrop = true,
     cropPadding = 8,
     splitObjects = true,
-    minObjectArea = 2.0,
+    minObjectArea = 1.0,
+    splitModeLabel = "Deteksi Makanan AI (Rekomendasi)",
+    detectPrompt = "food.",
+    detectThreshold = 0.45,
   } = options
 
   try {
@@ -201,6 +209,9 @@ export async function removeFoodBackground(
             cropPadding,
             splitObjects,
             minObjectArea,
+            splitModeLabel,
+            detectPrompt,
+            detectThreshold,
           ],
         }),
       }

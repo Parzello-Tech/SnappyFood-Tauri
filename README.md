@@ -36,7 +36,7 @@ cargo check --manifest-path src-tauri/Cargo.toml
 
 ## API Remove Background (`itsprzvl/BGRemover`)
 
-Snappy Food menggunakan Hugging Face Space **[itsprzvl/BGRemover](https://huggingface.co/spaces/itsprzvl/BGRemover)** (Gradio 6, model **BiRefNet_lite ONNX CPU**, lisensi MIT) untuk menghapus background foto makanan, melakukan auto-crop, dan memisahkan beberapa objek makanan dalam satu foto menjadi stiker terpisah.
+Snappy Food menggunakan Hugging Face Space **[itsprzvl/BGRemover](https://huggingface.co/spaces/itsprzvl/BGRemover)** (Gradio 6, model **BiRefNet_lite ONNX CPU** + **Grounding DINO Tiny ONNX** untuk deteksi objek makanan/minuman AI 2 tahap, lisensi MIT).
 
 - **Base URL:** `https://itsprzvl-bgremover.hf.space`
 - **Endpoint utama:** `/remove_bg`
@@ -61,11 +61,12 @@ Snappy Food menggunakan Hugging Face Space **[itsprzvl/BGRemover](https://huggin
      -d '{
        "data": [
          { "path": "/tmp/gradio/c35db0da.../food.jpg", "meta": { "_type": "gradio.FileData" } },
-         "Cepat (512px — Rekomendasi CPU)",
+         "Detail Tinggi (1024px)",
          "Transparan",
          "#FFF7ED",
          "WebP (Ukuran Kecil)",
-         85, 0.5, 1, true, true, 8, true, 2.0
+         100, 0.5, 1, true, true, 8, true, 1.0,
+         "Deteksi Makanan AI (Rekomendasi)", "food.", 0.45
        ]
      }'
    ```
@@ -87,23 +88,26 @@ Snappy Food menggunakan Hugging Face Space **[itsprzvl/BGRemover](https://huggin
    | `3` | `mask_file` | `{ path, url, orig_name }` | Alpha mask keseluruhan (`.png`) |
    | `4` | `status` | `string` | Ringkasan waktu proses, model, dan ukuran file |
 
-### Parameter Input (`data[0..12]`)
+### Parameter Input (`data[0..15]`)
 
 | # | Parameter | Tipe | Default | Keterangan |
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | `input_image` | `FileData` | *(wajib)* | Foto makanan atau produk |
-| 2 | `model_label` | `string` | `"Cepat (512px — Rekomendasi CPU)"` | Pilihan lain: `"Detail Tinggi (1024px)"` |
+| 2 | `model_label` | `string` | `"Detail Tinggi (1024px)"` | Pilihan lain: `"Cepat (512px — Rekomendasi CPU)"` |
 | 3 | `bg_label` | `string` | `"Transparan"` | `"Transparan"`, `"Putih Bersih (Marketplace)"`, atau `"Warna Kustom"` |
 | 4 | `custom_color` | `string` | `"#FFF7ED"` | Kode hex warna (jika `bg_label="Warna Kustom"`) |
 | 5 | `output_format_label` | `string` | `"WebP (Ukuran Kecil)"` | Pilihan lain: `"PNG (Lossless)"` |
-| 6 | `webp_quality` | `number` | `85` | `50–100` (berlaku untuk WebP) |
+| 6 | `webp_quality` | `number` | `100` | `50–100` (berlaku untuk WebP, kompresi minimal) |
 | 7 | `threshold` | `number` | `0.5` | `0.2–0.8` (ketajaman mask) |
 | 8 | `feather_px` | `number` | `1` | `0–5` (kehalusan tepi dalam px) |
 | 9 | `decontaminate` | `boolean` | `true` | Hapus halo sisa warna background |
 | 10 | `auto_crop` | `boolean` | `true` | Potong otomatis ke area objek |
 | 11 | `crop_padding` | `number` | `8` | `0–25` (margin auto-crop dalam `%`) |
 | 12 | `split_objects` | `boolean` | `true` | Pisahkan beberapa objek jadi file stiker berbeda |
-| 13 | `min_object_area` | `number` | `2.0` | `0.5–15.0` (batas minimum luas objek dalam `%`) |
+| 13 | `min_object_area` | `number` | `1.0` | `0.5–15.0` (batas minimum luas objek dalam `%`) |
+| 14 | `split_mode_label` | `string` | `"Deteksi Makanan AI (Rekomendasi)"` | Pilihan lain: `"Mask Terpisah (Cepat)"` |
+| 15 | `detect_prompt` | `string` | `"food."` | Prompt deteksi objek AI (`"food."`, `"drink."`, `"donut."`, dll.) |
+| 16 | `detect_threshold` | `number` | `0.45` | `0.25–0.80` (sensitivitas deteksi objek AI) |
 
 ### Catatan Integrasi di Snappy Food
 - Foto dikirim langsung pada **resolusi asli** tanpa diperkecil sebelum di-upload agar hasil potongan stiker tetap tajam.
